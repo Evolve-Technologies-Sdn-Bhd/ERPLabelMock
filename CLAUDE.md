@@ -458,5 +458,8 @@ Run typecheck, test and build before declaring work done.
   Colours are tokens from `web/src/index.css` (no raw palette classes or hex).
   Use `PageHeader`, `DataTable`, `Dialog`, `Field` from `web/src/components`.
   Flex/grid children holding tables or long text need `min-w-0`.
+- **Error pages (2026-12-23, user request):** `web/src/pages/error-page.tsx`, one look (`StatusPage`) for a page that
+  failed, no access and not found. `errorElement` in the router keeps the shell (desktop, handheld, journey step) around a
+  failed page; `FullErrorPage` catches the rest. A new router or shell needs its own `errorElement`.
 - **Tests:** backend suites use `tests/db-helpers.ts` (`setupDb`, `createUser`,
   `login`, controllable clock). Add a test with every business rule.

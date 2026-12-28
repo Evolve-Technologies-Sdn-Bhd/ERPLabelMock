@@ -178,7 +178,9 @@ Shopfloor
   machine / Job Order / process / operator, utilisation and breakdown downtime
   (working hours of the Shift Calendar), breakdown list with maintenance /
   release, machine change approvals. **WIP Check In/Check Out**: session
-  history.
+  history. Since 2026-12-28 (user request) these are four pages: Machine Output
+  Control (machines now, output and utilisation), Check In/Check Out, Machine
+  Downtime (breakdowns and stops) and Machine Change.
 - Status families kept separate: machine (Available, Running, Idle,
   Breakdown, Maintenance, Offline), session (Running, Completed, Paused,
   Breakdown, Transferred, Closed), Job Order (Planned, Released, In Progress,
@@ -288,7 +290,7 @@ revision + one BOM (component) revision + routing + tooling references.
 Chosen from a 21-module feature list for coloured label printing: what was
 missing and can work without another system.
 
-- **Machine stops** (handheld, Machine Output Control › Stops): reason-coded,
+- **Machine stops** (handheld, Machine Downtime): reason-coded,
   while the job stays checked in.
 - **In-process inspection**: first article and checks on the running machine,
   with ΔE readings; optional per process as a condition for good output.

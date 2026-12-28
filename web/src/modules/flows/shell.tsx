@@ -11,6 +11,7 @@ import { Button, Card, Field, Input } from "@/components/ui";
 import { SYSTEM_FLOWS, type SystemFlow } from "@/config/user-flows";
 import { api, qs } from "@/lib/api";
 import { cn, formatQty } from "@/lib/utils";
+import { ErrorPage } from "@/pages/error-page";
 import { useAuth } from "@/stores/auth";
 import type { BoardMachine } from "@/modules/shopfloor/monitor-pages";
 import type { WoRow } from "@/modules/planning/api";
@@ -146,10 +147,10 @@ function OpenedHere() {
 }
 
 const FRAME_ROUTES: RouteObject[] = [
-  { path: STEP_PATH, element: <StepHome /> },
+  { path: STEP_PATH, element: <StepHome />, errorElement: <ErrorPage /> },
   { path: "/flows/*", element: <Leave /> },
   { path: "/", element: <Leave /> },
-  { element: <OpenedHere />, children: PAGE_ROUTES },
+  { element: <OpenedHere />, children: [{ errorElement: <ErrorPage />, children: PAGE_ROUTES }] },
   { path: "*", element: <Leave /> },
 ];
 

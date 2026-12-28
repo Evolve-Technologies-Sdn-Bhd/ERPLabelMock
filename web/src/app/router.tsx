@@ -4,7 +4,8 @@ import { LoadingState } from "@/components/common";
 import { AppShell } from "@/components/layout";
 import { MODULES_PATH, NAV_MODULES } from "@/config/navigation";
 import { ChangePasswordPage, LoginPage } from "@/pages/auth-pages";
-import { ForbiddenPage, NotBuiltPage, NotFoundPage } from "@/pages/general-pages";
+import { ErrorPage, ForbiddenPage, FullErrorPage, NotFoundPage } from "@/pages/error-page";
+import { NotBuiltPage } from "@/pages/general-pages";
 import { ConfigurationDashboardPage, CoreDashboardPage, SalesDashboardPage, WmsDashboardPage } from "@/modules/dashboards/area-dashboard-page";
 import { DashboardPage } from "@/pages/dashboard";
 import { ModulesPage } from "@/pages/modules-page";
@@ -75,6 +76,9 @@ const MrsDetailPage = lazyNamed(material, "MrsDetailPage");
 const MaterialMovementPage = lazyNamed(material, "MaterialMovementPage");
 const CompletionDetailPage = lazyNamed(completion, "CompletionDetailPage");
 const MachineOutputControlPage = lazyNamed(monitor, "MachineOutputControlPage");
+const CheckInOutPage = lazyNamed(monitor, "CheckInOutPage");
+const MachineDowntimePage = lazyNamed(monitor, "MachineDowntimePage");
+const MachineChangePage = lazyNamed(monitor, "MachineChangePage");
 const RoutineMasterPage = lazyNamed(routines, "RoutineMasterPage");
 const HandheldShell = lazyNamed(() => import("@/modules/handheld/shell"), "HandheldShell");
 const HandheldHome = lazyNamed(() => import("@/modules/handheld/handheld-home"), "HandheldHome");
@@ -178,6 +182,9 @@ export const PAGE_REGISTRY: Record<string, ComponentType> = {
   process: ProcessPage,
   "routine-master": RoutineMasterPage,
   "machine-output-control": MachineOutputControlPage,
+  "check-in-out": CheckInOutPage,
+  "machine-downtime": MachineDowntimePage,
+  "machine-change": MachineChangePage,
   "print-tool-master": PrintToolPage,
   "ink-batch": InkBatchPage,
   "machine-maintenance": MaintenancePage,
@@ -272,13 +279,21 @@ function RequirePermission({ permission, any, children }: { permission: string; 
   return (any ? any.some(can) : can(permission)) ? children : <ForbiddenPage />;
 }
 
+/** Old tabs of Machine Output Control that are pages of their own since 2026-12-28; checked before the permission, which differs per page. */
+const OLD_OUTPUT_TABS: Record<string, string> = { stops: "machine-downtime", breakdowns: "machine-downtime", changes: "machine-change", history: "check-in-out" };
+function OldOutputTabs({ children }: { children: ReactNode }) {
+  const next = new URLSearchParams(useLocation().search);
+  const page = OLD_OUTPUT_TABS[next.get("tab") ?? ""];
+  if (!page) return children;
+  next.delete("tab");
+  return <Navigate to={{ pathname: `/shopfloor/${page}`, search: next.toString() }} replace />;
+}
+
 const menuRoutes: RouteObject[] = NAV_MODULES.flatMap((m) =>
   m.pages.map((page) => {
     const Page = PAGE_REGISTRY[page.id];
-    return {
-      path: page.path,
-      element: <RequirePermission permission={page.permission} any={page.anyPermission}>{Page && page.built ? <Page /> : <NotBuiltPage page={page} />}</RequirePermission>,
-    };
+    const element = <RequirePermission permission={page.permission} any={page.anyPermission}>{Page && page.built ? <Page /> : <NotBuiltPage page={page} />}</RequirePermission>;
+    return { path: page.path, element: page.id === "machine-output-control" ? <OldOutputTabs>{element}</OldOutputTabs> : element };
   }),
 );
 
@@ -320,7 +335,7 @@ export const PAGE_ROUTES: RouteObject[] = [
     ["/shopfloor/mrs-reject", "/planning/material-movement?type=REJECT"],
     ["/shopfloor/scrap-bad-material", "/planning/material-movement?type=SCRAP"],
     ["/planning/production-order-complete-utility", "/planning/production-job-order?stage=to_finish"],
-    ["/shopfloor/wip-check-in-out", "/shopfloor/machine-output-control?tab=history"],
+    ["/shopfloor/wip-check-in-out", "/shopfloor/check-in-out"],
   ].map(([from, to]) => ({ path: from, element: <Navigate to={to!} replace /> })),
   { path: "/master-data/part-master/:id", element: <OldPartRedirect /> },
   { path: "/planning/daily-job-information", element: <JobOrderListRedirect tab="daily" /> },
@@ -329,39 +344,55 @@ export const PAGE_ROUTES: RouteObject[] = [
 ];
 
 export const router = createBrowserRouter([
-  { path: "/login", element: <LoginPage /> },
-  // Handheld app: own mobile shell and sign-in, same API and rules.
   {
-    path: "/hh",
-    element: <HandheldShell />,
+    // A page that fails is replaced by ErrorPage inside its shell; this one catches the rest.
+    errorElement: <FullErrorPage />,
     children: [
-      { index: true, element: <HandheldHome /> },
-      { path: "module/:moduleId", element: <HandheldModule /> },
-      { path: "qc/iqc", element: <HandheldIqc /> },
-      { path: "qc/oqc", element: <HandheldOqc /> },
-      { path: "changes", element: <HandheldChanges /> },
-      { path: "rolls", element: <HandheldRolls /> },
-      { path: "handover", element: <HandheldHandover /> },
-      { path: "m/:machineId", element: <HandheldMachine /> },
-      { path: "m/:machineId/wo/:woNo", element: <HandheldWorkOrder /> },
-      { path: "m/:machineId/change/:woProcessId", element: <HandheldChangeMachine /> },
-      { path: "material/:type", element: <HandheldMaterial /> },
-    ],
-  },
-  {
-    element: <RequireAuth />,
-    children: [
+      { path: "/login", element: <LoginPage /> },
+      // Handheld app: own mobile shell and sign-in, same API and rules.
       {
-        element: <AppShell />,
+        path: "/hh",
+        element: <HandheldShell />,
         children: [
-          { index: true, element: <DashboardPage /> },
-          { path: MODULES_PATH, element: <ModulesPage /> },
-          { path: "/account/password", element: <ChangePasswordPage /> },
-          // User journeys: a guide over the real pages, open to every signed-in user.
-          { path: "/flows", element: <FlowsPage /> },
-          { path: "/flows/:id", element: <FlowPage /> },
-          ...PAGE_ROUTES,
-          { path: "*", element: <NotFoundPage /> },
+          {
+            errorElement: <ErrorPage handheld />,
+            children: [
+              { index: true, element: <HandheldHome /> },
+              { path: "module/:moduleId", element: <HandheldModule /> },
+              { path: "qc/iqc", element: <HandheldIqc /> },
+              { path: "qc/oqc", element: <HandheldOqc /> },
+              { path: "changes", element: <HandheldChanges /> },
+              { path: "rolls", element: <HandheldRolls /> },
+              { path: "handover", element: <HandheldHandover /> },
+              { path: "m/:machineId", element: <HandheldMachine /> },
+              { path: "m/:machineId/wo/:woNo", element: <HandheldWorkOrder /> },
+              { path: "m/:machineId/change/:woProcessId", element: <HandheldChangeMachine /> },
+              { path: "material/:type", element: <HandheldMaterial /> },
+            ],
+          },
+        ],
+      },
+      {
+        element: <RequireAuth />,
+        children: [
+          {
+            element: <AppShell />,
+            children: [
+              {
+                errorElement: <ErrorPage />,
+                children: [
+                  { index: true, element: <DashboardPage /> },
+                  { path: MODULES_PATH, element: <ModulesPage /> },
+                  { path: "/account/password", element: <ChangePasswordPage /> },
+                  // User journeys: a guide over the real pages, open to every signed-in user.
+                  { path: "/flows", element: <FlowsPage /> },
+                  { path: "/flows/:id", element: <FlowPage /> },
+                  ...PAGE_ROUTES,
+                  { path: "*", element: <NotFoundPage /> },
+                ],
+              },
+            ],
+          },
         ],
       },
     ],

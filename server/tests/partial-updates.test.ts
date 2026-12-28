@@ -52,6 +52,12 @@ describe("an update keeps what it wasn't sent: master data", () => {
     await keepsTheRest(() => t.db.unitOfMeasure.findUniqueOrThrow({ where: { id } }), Object.keys(body), `/master-data/uoms/${id}`, { name: "Drum 200 L" });
   });
 
+  it("schedule settings", async () => {
+    await admin.patch("/planning/schedule/settings", { horizonDays: 21, frozenHours: 4, finishHours: 2.5 }).expect(200);
+    const read = async () => (await admin.get("/planning/schedule/settings").expect(200)).body.data;
+    await keepsTheRest(read, ["horizonDays", "frozenHours", "finishHours"], "/planning/schedule/settings", { frozenHours: 6 });
+  });
+
   it("customer", async () => {
     const body = { name: "Acme", shortName: "AC", address: "1 Road", country: "MY", contactName: "Aina", phone: "123", email: "a@example.com", paymentTerms: "30 days", packingNote: "Pallet", salesMayApproveSample: true, overDeliveryPct: 5, underDeliveryPct: 2, aql: "0.65", coaRequired: true, labelsPerRoll: 1000, coreMm: 76, winding: "3", maxSplicesPerRoll: 1, remarks: "Key account" };
     const { id } = await create("/master-data/customers", { code: "ACME", ...body });

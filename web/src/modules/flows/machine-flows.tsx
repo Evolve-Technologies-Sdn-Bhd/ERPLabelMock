@@ -30,12 +30,12 @@ function RescheduleStep({ flow, d, p, onBack }: { flow: SystemFlow; d: Dashboard
   if (!can("planning.schedule.manage"))
     return up ? (
       <FlowEnd flow={flow} carry={carry} title={`${d.machine.code} is back`}>
-        Ask the planner to run Auto schedule so waiting steps use it again.
+        Ask the planner to press Replan so waiting steps use it again.
       </FlowEnd>
     ) : (
       <>
         <p className="rounded-md edge bg-surface p-4 text-sm">
-          {d.machine.code} is still {d.machine.status.toLowerCase()}. Ask the planner to run Auto schedule so its waiting steps move.
+          {d.machine.code} is still {d.machine.status.toLowerCase()}. Ask the planner to press Replan so its waiting steps move.
         </p>
         <StepNav onBack={onBack} />
       </>

@@ -195,7 +195,7 @@ const ALL_FLOWS: SystemFlow[] = [
     keywords: ["planner", "pjo", "order", "job order", "plan", "release", "schedule", "jadual", "perancang"],
     steps: [
       { id: "order", title: "Production Job Order", permission: "planning.pjo.create", keyIn: ["Product, sales order no. and customer PO no. (keyed in from Sales), order quantity, required date, priority", "Release order (tick)"], result: "Released order with its barcode; its MRS is made and sent to the WMS. An order from Sales is already there as a draft: release it from its page." },
-      { id: "schedule", title: "Auto schedule", permission: "planning.schedule.manage", keyIn: ["Plan ahead (days)", "Frozen window (hours)"], result: "A draft plan for every open step." },
+      { id: "schedule", title: "Replan", permission: "planning.schedule.manage", keyIn: [], result: "A draft plan for every open step." },
       { id: "review", title: "Review & apply", permission: "planning.schedule.manage", keyIn: ["Check late and not-planned steps", "Apply (or discard)"], result: "Handhelds follow the applied plan." },
       { id: "follow", title: "Follow the orders", permission: "planning.pjo.view", keyIn: ["Tab: planned, in progress, to finish or completed"], result: "What runs now, on which machine, and the output of today." },
     ],
@@ -210,7 +210,7 @@ const ALL_FLOWS: SystemFlow[] = [
     icon: Zap,
     keywords: ["urgent", "cut queue", "potong", "barisan", "priority", "rush", "segera", "insert"],
     steps: [
-      { id: "choose", title: "Job Order & reason", permission: "planning.schedule.urgent", keyIn: ["Job Order", "Reason (why it is urgent)", "Plan ahead / frozen window"], result: "A draft with this Job Order right after the one running now." },
+      { id: "choose", title: "Job Order & reason", permission: "planning.schedule.urgent", keyIn: ["Job Order", "Reason (why it is urgent)"], result: "A draft with this Job Order right after the one running now." },
       { id: "review", title: "Impact & apply", permission: "planning.schedule.urgent", keyIn: ["Check which Job Orders move or become late", "Apply (or discard)"], result: "The Job Order becomes URGENT; it starts when the running job is finished." },
       { id: "done", title: "Done", keyIn: [], result: "The applied plan is on Planning › Machine Schedule." },
     ],
@@ -226,7 +226,7 @@ const ALL_FLOWS: SystemFlow[] = [
     keywords: ["reschedule", "replan", "jadual semula", "late", "lewat", "frozen"],
     steps: [
       { id: "check", title: "What changed", permission: "planning.schedule.view", keyIn: ["Look at late Job Orders and steps not planned (with the reason)"], result: "You know why a new plan is needed (fix missing speeds or shifts first)." },
-      { id: "calculate", title: "Calculate", permission: "planning.schedule.manage", keyIn: ["Plan ahead (days)", "Frozen window (hours) to keep the next hours as they are"], result: "A new draft plan." },
+      { id: "calculate", title: "Calculate", permission: "planning.schedule.manage", keyIn: [], result: "A new draft plan, calculated with the schedule settings (Machine Schedule › Settings)." },
       { id: "review", title: "Review & apply", permission: "planning.schedule.manage", keyIn: ["Apply (or discard)"], result: "The new plan replaces the previous one." },
       { id: "done", title: "Done", keyIn: [], result: "Handhelds follow the new order." },
     ],
@@ -291,7 +291,7 @@ const ALL_FLOWS: SystemFlow[] = [
     steps: [
       { id: "job-order", title: "Job Order & step", permission: "shopfloor.process.authorize", keyIn: ["Job Order", "The step the operator can't start or finish"], result: "Where each step stands and what can be allowed." },
       { id: "allow", title: "Allow", permission: "shopfloor.process.authorize", keyIn: ["Partial transfer, split production or extra quantity", "Reason"], result: "Saved on the step, in the audit trail." },
-      { id: "work", title: "Operators continue", keyIn: [], result: "They scan the Job Order again and Check In; Auto schedule follows the authorisation." },
+      { id: "work", title: "Operators continue", keyIn: [], result: "They scan the Job Order again and Check In; the schedule follows the authorisation." },
     ],
   },
   {
@@ -425,7 +425,7 @@ const ALL_FLOWS: SystemFlow[] = [
       { id: "machine", title: "Machine", keyIn: ["Choose the machine"], result: "Its status and any open breakdown." },
       { id: "report", title: "Report", permission: "shopfloor.breakdown.report", keyIn: ["Reason from the Reason Code master (category breakdown)", "What happened", "Latest good / reject when a job is running"], result: "Machine BREAKDOWN; the running session ends." },
       { id: "maintenance", title: "Start maintenance", permission: "shopfloor.breakdown.release", keyIn: ["Maintenance note"], result: "Machine MAINTENANCE." },
-      { id: "release", title: "Release", permission: "shopfloor.breakdown.release", keyIn: ["Expected ready time while it is repaired (auto schedule plans from then)", "Repair / inspection done", "Safety confirmed"], result: "Machine AVAILABLE; downtime recorded." },
+      { id: "release", title: "Release", permission: "shopfloor.breakdown.release", keyIn: ["Expected ready time while it is repaired (the schedule plans from then)", "Repair / inspection done", "Safety confirmed"], result: "Machine AVAILABLE; downtime recorded." },
       { id: "reschedule", title: "Reschedule", permission: "planning.schedule.manage", keyIn: ["Plan ahead / frozen window", "Apply the new plan"], result: "Waiting steps move to other machines or later times." },
     ],
   },
@@ -457,7 +457,7 @@ const ALL_FLOWS: SystemFlow[] = [
     keywords: ["maintenance", "penyelenggaraan", "servis", "service", "pm", "preventive", "running hours"],
     steps: [
       { id: "plans", title: "Plans & work orders", permission: "shopfloor.maintenance.view", keyIn: ["Plan: machine, every N days or running hours, checklist", "Work order: start (takes the machine out), finish (puts it back)"], result: "Next date = finish day + interval; overdue maintenance warns at Check In." },
-      { id: "schedule", title: "Schedule", permission: "planning.schedule.view", keyIn: ["Check the plan while the machine is out; recalculate when needed"], result: "Auto schedule doesn't use a machine under maintenance." },
+      { id: "schedule", title: "Schedule", permission: "planning.schedule.view", keyIn: ["Check the plan while the machine is out; recalculate when needed"], result: "The schedule doesn't use a machine under maintenance." },
     ],
   },
   {

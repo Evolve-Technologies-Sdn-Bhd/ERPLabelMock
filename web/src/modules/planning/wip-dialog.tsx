@@ -1,4 +1,4 @@
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Siren } from "lucide-react";
 import { ErrorState, LoadingState } from "@/components/common";
 import { StatusBadge } from "@/components/status";
 import { Button, Dialog, LinkButton } from "@/components/ui";
@@ -6,6 +6,7 @@ import { cn, formatQty } from "@/lib/utils";
 import { useJourney, useWorkOrder, type Journey, type WoProcess, type WoView } from "./api";
 import { DeliveryOf } from "./delivery-check";
 import { useScheduleRun, type BoardInterruption, type ScheduleOp } from "./schedule-api";
+import { canPutFirst, type FirstJob } from "./schedule-page";
 import { LOOK, ms, when } from "./schedule-timeline";
 
 /** Where a Job Order stands (WIP per process), without leaving the schedule. */
@@ -14,12 +15,15 @@ export function WipDialog({
   runId,
   interruptions,
   onOpen,
+  onPutFirst,
   onClose,
 }: {
   workOrderId: string;
   runId: string | null;
   interruptions: BoardInterruption[];
   onOpen: (workOrderId: string) => void;
+  /** Missing = the user may not cut the queue. */
+  onPutFirst?: (job: FirstJob) => void;
   onClose: () => void;
 }) {
   const wo = useWorkOrder(workOrderId);
@@ -37,6 +41,11 @@ export function WipDialog({
       description={w ? [w.pjo.labelDescription, w.pjo.customerRef].filter(Boolean).join(", ") : undefined}
       footer={
         <>
+          {w && onPutFirst && canPutFirst(w) && (
+            <Button icon={<Siren className="size-4" />} onClick={() => onPutFirst({ workOrderId, woNo: w.woNo })}>
+              Put first
+            </Button>
+          )}
           <LinkButton to={`/planning/job-order/${workOrderId}`}>Open Production Job Order</LinkButton>
           <Button variant="primary" onClick={onClose}>
             Close

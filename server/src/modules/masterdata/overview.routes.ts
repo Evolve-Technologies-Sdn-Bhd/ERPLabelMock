@@ -147,7 +147,7 @@ export function masterOverviewRoutes(deps: Deps) {
       add({ key: "process-no-machine", page: "machine-category", title: "Processes no machine can do", reason: "A Job Order step of these processes can't be planned or checked in.", action: "Add the process to a machine category that has an active machine" }, processes.filter((p) => !done.has(p.id)).map((p) => ({ label: p.name })));
       // schedule.rules.ts NO_RATE
       add(
-        { key: "machine-no-speed", page: "machine", title: "Machines without a speed", reason: "Auto schedule can't plan a process on a machine that has no speed for it.", action: "Enter the speed for every process of the machine" },
+        { key: "machine-no-speed", page: "machine", title: "Machines without a speed", reason: "The schedule can't plan a process on a machine that has no speed for it.", action: "Enter the speed for every process of the machine" },
         machines.filter((m) => m.category.processes.some((p) => p.process.status === "ACTIVE" && !m.processRates.some((x) => x.processId === p.processId))).map((m) => ({ label: m.code })),
       );
       // session.service.ts NOT_QUALIFIED

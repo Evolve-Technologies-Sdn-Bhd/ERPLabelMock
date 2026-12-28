@@ -66,7 +66,7 @@ export async function loadBreakdown(deps: StoryDeps) {
     // DP-03 is not free while the plan is made, so JO-B is planned behind JO-A.
     await put(`/shopfloor/machines/${spare}/status`, { status: "MAINTENANCE", note: "Weekly cleaning" });
     at(25);
-    const run = await post<{ id: string }>("/planning/schedule/runs", { horizonDays: 14, frozenHours: 0 });
+    const run = await post<{ id: string }>("/planning/schedule/runs", {});
     await post(`/planning/schedule/runs/${run.id}/apply`);
     at(22);
     await put(`/shopfloor/machines/${spare}/status`, { status: "AVAILABLE", note: "Cleaning done", safetyConfirmed: true });

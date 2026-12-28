@@ -132,6 +132,7 @@ Codes are immutable; rows are deactivated, never deleted. Text already stored on
 
 | Table | Purpose |
 | --- | --- |
+| `schedule_settings` | One row (`default`): days ahead, frozen window and QC and packing hours used by every schedule calculation. No row yet = the figures of the applied run, else 14 / 0 / 0 |
 | `schedule_entries` | Retired with Pre-Plan (2026-11-23), kept for history; no code reads or writes it. Was: Job Order step on a machine for a day, with sequence and planned quantity (unique step / machine / day) |
 | `reason_codes` | Reasons per movement type (additional issue, reject, scrap); code immutable |
 | `material_requisitions` | MRS per Job Order: number, status, closed when the PJO is completed |

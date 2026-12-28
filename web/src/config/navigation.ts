@@ -26,6 +26,7 @@ import {
   TrendingUp,
   Truck,
   Warehouse,
+  Wrench,
   type LucideIcon,
 } from "lucide-react";
 import { SHOW_CUSTOMER_APPROVAL, SHOW_SAMPLE } from "./features";
@@ -114,14 +115,21 @@ const ALL_MODULES: NavModule[] = [
     label: "Shopfloor",
     icon: Factory,
     pages: [
-      // One concept per page (user request 2026-12-28); these four were seven tabs of Machine Output Control.
-      { id: "machine-output-control", label: "Machine Output Control", path: "/shopfloor/machine-output-control", permission: "shopfloor.output.view", phase: 4, built: true, summary: "What every machine is doing now, and its output, running hours and utilisation in a period." },
+      // One concept per page, in this order; machines down and maintenance are their own list (user request 2026-12-28).
       { id: "check-in-out", label: "Check In/Check Out", path: "/shopfloor/check-in-out", permission: "shopfloor.wip.view", anyPermission: ["shopfloor.wip.view", "shopfloor.output.view"], phase: 4, built: true, summary: "Every production session: who worked on which Job Order and machine, from when to when, with its output." },
-      { id: "machine-downtime", label: "Machine Downtime", path: "/shopfloor/machine-downtime", permission: "shopfloor.output.view", anyPermission: ["shopfloor.output.view", "shopfloor.breakdown.release"], phase: 4, built: true, summary: "Breakdowns to repair and release, and stops with a reason while a job stays checked in." },
       { id: "machine-change", label: "Machine Change", path: "/shopfloor/machine-change", permission: "shopfloor.machine.change", anyPermission: ["shopfloor.output.view", "shopfloor.machine.change", "shopfloor.machine.change.approve"], phase: 4, built: true, summary: "Requests to move a job to another machine, approved or rejected." },
-      { id: "machine-maintenance", label: "Machine Maintenance", path: "/shopfloor/maintenance", permission: "shopfloor.maintenance.view", phase: 4, built: true, summary: "Maintenance plans per machine and their work orders; a machine can be taken out of production while it is worked on." },
-      { id: "shift-handover", label: "Shift Handover", path: "/shopfloor/shift-handover", permission: "shopfloor.handover.view", phase: 4, built: true, summary: "Notes from one shift to the next, with the running jobs and machines that were down." },
+      { id: "machine-output-control", label: "Machine Output Control", path: "/shopfloor/machine-output-control", permission: "shopfloor.output.view", phase: 4, built: true, summary: "What every machine is doing now, and its output, running hours and utilisation in a period." },
       { id: "roll-tracking", label: "Roll Tracking", path: "/shopfloor/roll-tracking", permission: "shopfloor.roll.view", phase: 4, built: true, summary: "Rolls a process made: location, hold, split, join and use, with a roll label." },
+      { id: "shift-handover", label: "Shift Handover", path: "/shopfloor/shift-handover", permission: "shopfloor.handover.view", phase: 4, built: true, summary: "Notes from one shift to the next, with the running jobs and machines that were down." },
+    ],
+  },
+  {
+    id: "maintenance",
+    label: "Maintenance",
+    icon: Wrench,
+    pages: [
+      { id: "machine-downtime", label: "Machine Downtime", path: "/shopfloor/machine-downtime", permission: "shopfloor.output.view", anyPermission: ["shopfloor.output.view", "shopfloor.breakdown.release"], phase: 4, built: true, summary: "Breakdowns to repair and release, and stops with a reason while a job stays checked in." },
+      { id: "machine-maintenance", label: "Machine Maintenance", path: "/shopfloor/maintenance", permission: "shopfloor.maintenance.view", phase: 4, built: true, summary: "Maintenance plans per machine and their work orders; a machine can be taken out of production while it is worked on." },
     ],
   },
   {
@@ -265,7 +273,7 @@ export const AREAS: Area[] = [
     { id: "sales-order", label: "Sales order", icon: ShoppingBag, pages: ["sales-order"] },
     { id: "delivery-order", label: "Delivery order", icon: Truck, pages: ["delivery-order"] },
   ] },
-  { id: "mes", label: "MES", summary: "Master Card, planning, material, shopfloor and QC.", icon: Factory, modules: ["bom", "planning", "material", "shopfloor", "qc", "sample", "reports"] },
+  { id: "mes", label: "MES", summary: "Master Card, planning, material, shopfloor, maintenance and QC.", icon: Factory, modules: ["bom", "planning", "material", "shopfloor", "maintenance", "qc", "sample", "reports"] },
   { id: "wms", label: "WMS", summary: "Demo: material requests, stock, finished goods and purchase requests.", icon: Warehouse, modules: ["wms"], sections: [
     { id: "home", label: "Dashboard", icon: LayoutDashboard, pages: ["wms-dashboard"] },
     { id: "material-request", label: "Material request", icon: ClipboardList, pages: ["material-request"] },

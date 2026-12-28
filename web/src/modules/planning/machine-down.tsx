@@ -24,7 +24,7 @@ export function MachineDownNote({ m, onLeave }: { m: DownMachine; onLeave: () =>
       <p>
         {m.status === "BREAKDOWN" ? "Broke down" : m.status === "OFFLINE" ? "Offline" : "In maintenance"}
         {m.breakdown && `: ${downReason(m.breakdown.reason)}`}.{" "}
-          {known ? `Expected back ${when(ms(m.expectedReadyAt!))}.` : m.estimatePassed ? `It was expected back ${when(ms(m.expectedReadyAt!))}; enter a new time.` : m.breakdown ? "No repair time entered, so Auto schedule does not use this machine." : "Auto schedule does not use this machine."}
+          {known ? `Expected back ${when(ms(m.expectedReadyAt!))}.` : m.estimatePassed ? `It was expected back ${when(ms(m.expectedReadyAt!))}; enter a new time.` : m.breakdown ? "No repair time entered, so the schedule does not use this machine." : "The schedule does not use this machine."}
       </p>
       <div className="flex flex-wrap gap-2 empty:hidden">
         {m.breakdown && can("shopfloor.breakdown.release") && (
@@ -34,7 +34,7 @@ export function MachineDownNote({ m, onLeave }: { m: DownMachine; onLeave: () =>
         )}
         {(m.stuck.length > 0 || m.waiting.length > 0) && can("planning.schedule.manage") && (
           <Link to="/planning/machine-schedule?open=auto" onClick={onLeave} className="inline-flex h-10 items-center rounded-md border-(length:--edge-w) border-edge bg-surface px-3 font-medium press hover:bg-surface-2 sm:h-8">
-            Auto schedule
+            Replan
           </Link>
         )}
       </div>
@@ -78,7 +78,7 @@ export function MachineDownNote({ m, onLeave }: { m: DownMachine; onLeave: () =>
               </Link>
             </span>
           ))}
-          {m.waiting.length > 6 && ` and ${m.waiting.length - 6} more`}. Run Auto schedule to find the best machine again.
+          {m.waiting.length > 6 && ` and ${m.waiting.length - 6} more`}. Press Replan to find the best machine again.
         </p>
       )}
       {estimate && m.breakdown && <BreakdownActionDialog kind="estimate" b={{ ...m.breakdown, machine: { code: m.machineCode }, expectedReadyAt: m.expectedReadyAt }} onClose={() => setEstimate(false)} />}

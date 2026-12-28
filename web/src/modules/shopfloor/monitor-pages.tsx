@@ -492,7 +492,7 @@ type BreakdownAction = "maintenance" | "release" | "estimate";
 const ACTION_TEXT: Record<BreakdownAction, { title: (code: string) => string; button: string; done: string }> = {
   maintenance: { title: (c) => `Start maintenance – ${c}`, button: "Start maintenance", done: "Machine is under maintenance." },
   release: { title: (c) => `Release ${c}`, button: "Release machine", done: "Machine released for production." },
-  estimate: { title: (c) => `Repair time – ${c}`, button: "Save repair time", done: "Repair time saved. Run Auto schedule to use it." },
+  estimate: { title: (c) => `Repair time – ${c}`, button: "Save repair time", done: "Repair time saved. Press Replan on the Machine Schedule to use it." },
 };
 /** ISO time -> value of a datetime-local input (browser time). */
 const localInput = (iso: string | null) => (iso ? new Date(new Date(iso).getTime() - new Date(iso).getTimezoneOffset() * 60_000).toISOString().slice(0, 16) : "");
@@ -538,7 +538,7 @@ export function BreakdownActionDialog({ b, kind, onClose }: { b: Pick<Breakdown,
           </Field>
         )}
         {kind !== "release" && (
-          <Field label="Expected back in production" error={field("expectedReadyAt")} hint="Auto schedule plans on this machine from then, and compares waiting with moving the job. Leave empty if not known.">
+          <Field label="Expected back in production" error={field("expectedReadyAt")} hint="The schedule plans on this machine from then, and compares waiting with moving the job. Leave empty if not known.">
             {(p) => <Input {...p} type="datetime-local" value={ready} onChange={(e) => setReady(e.target.value)} />}
           </Field>
         )}

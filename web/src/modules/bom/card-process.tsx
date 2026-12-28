@@ -176,4 +176,4 @@ export function ProcessFactsTable({ steps, rows }: { steps: { seq: number; proce
   );
 }
 
-export const MACHINE_NOTE = "These figures are what the card says. Auto schedule still picks the machine in the category that finishes first, with the setup time and speed in Master Data › Machine.";
+export const MACHINE_NOTE = "These figures are what the card says. The schedule still picks the machine in the category that finishes first, with the setup time and speed in Master Data › Machine.";

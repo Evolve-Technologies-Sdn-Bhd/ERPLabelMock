@@ -26,7 +26,7 @@ import { ApproveRejectDialog } from "./approve-reject-dialog";
 import { CorrectOutputDialog } from "./correct-output-dialog";
 import { AuthorizeDialog, ChangeMachineDialog, EarlyStartDialog, JobOrderDialog } from "./order-dialogs";
 import { localDay } from "./ops-api";
-import { PriorityDialog } from "./schedule-page";
+import { canPutFirst, PriorityDialog, PutFirst } from "./schedule-page";
 
 const Info = ({ label, children }: { label: string; children: ReactNode }) => (
   <div className="contents">
@@ -622,7 +622,7 @@ export function PjoDetailPage() {
 // Job Order (Work Order)
 // ---------------------------------------------------------------------------
 
-type WoDialog = { kind: "edit" } | { kind: "release" } | { kind: "hold" } | { kind: "unhold" } | { kind: "cancel" } | { kind: "complete" } | { kind: "barcode" } | { kind: "priority" } | { kind: "early" } | { kind: "authorize"; step: WoProcess } | { kind: "change"; step: WoProcess } | { kind: "reject"; step: WoProcess };
+type WoDialog = { kind: "edit" } | { kind: "release" } | { kind: "hold" } | { kind: "unhold" } | { kind: "cancel" } | { kind: "complete" } | { kind: "barcode" } | { kind: "priority" } | { kind: "first" } | { kind: "early" } | { kind: "authorize"; step: WoProcess } | { kind: "change"; step: WoProcess } | { kind: "reject"; step: WoProcess };
 
 /** Links to a job (schedule, dashboard, QC, …): its Production Job Order. */
 export function JobOrderDetailPage() {
@@ -667,6 +667,7 @@ function JobOrderDetail({ wo, refetch, embedded }: { wo: WoView; refetch: () => 
             )}
             {workable && can("planning.jo.hold") && <Button onClick={() => setDialog({ kind: "hold" })}>Put on hold</Button>}
             {wo.status === "ON_HOLD" && can("planning.jo.hold") && <Button onClick={() => setDialog({ kind: "unhold" })}>Release hold</Button>}
+            {can("planning.schedule.urgent") && canPutFirst(wo) && <Button onClick={() => setDialog({ kind: "first" })}>Put first</Button>}
             {wo.status !== "COMPLETED" && wo.status !== "CANCELLED" && can("planning.jo.release") && (
               <>
                 {wo.status !== "PLANNED" && <Button onClick={() => setDialog({ kind: "priority" })}>Priority</Button>}
@@ -795,6 +796,7 @@ function JobOrderDetail({ wo, refetch, embedded }: { wo: WoView; refetch: () => 
 
       {dialog?.kind === "edit" && <JobOrderDialog wo={wo} onClose={close} />}
       {dialog?.kind === "early" && <EarlyStartDialog wo={wo} onClose={close} />}
+      {dialog?.kind === "first" && <PutFirst job={{ workOrderId: wo.id, woNo: wo.woNo }} onClose={close} />}
       {dialog?.kind === "priority" && <PriorityDialog wo={wo} onClose={close} />}
       {dialog?.kind === "authorize" && <AuthorizeDialog wo={wo} step={dialog.step} onClose={close} />}
       {dialog?.kind === "reject" && <ApproveRejectDialog step={dialog.step} uom={wo.uom} onClose={close} />}

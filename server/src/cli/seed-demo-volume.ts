@@ -454,12 +454,12 @@ export async function loadVolume(d: VolumeDeps) {
   if (changed && d.mach["FP-02"]) await soft("machine change", async () => post("/shopfloor/machine-changes", { woProcessId: await firstStep(changed), toMachineId: d.mach["FP-02"], reason: "FP-01 loaded with long pharma runs; 6-colour job fits FP-02", clientTxnId: txn() }));
 
   await soft("auto schedule", async () => {
-    const run = await post<{ id: string }>("/planning/schedule/runs", { horizonDays: 14, frozenHours: 0 });
+    const run = await post<{ id: string }>("/planning/schedule/runs", {});
     await post(`/planning/schedule/runs/${run.id}/apply`);
   });
   if (urgent)
     await soft("cut queue", async () => {
-      const run = await post<{ id: string }>("/planning/schedule/urgent", { workOrderId: urgent.woId, reason: "Customer line stop – labels needed for tomorrow's filling run (air freight booked)", horizonDays: 14, frozenHours: 0 });
+      const run = await post<{ id: string }>("/planning/schedule/urgent", { workOrderId: urgent.woId, reason: "Customer line stop – labels needed for tomorrow's filling run (air freight booked)" });
       await post(`/planning/schedule/runs/${run.id}/apply`);
     });
 

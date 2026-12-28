@@ -130,7 +130,7 @@ function ProcessDialog({ process, onClose }: { process: Process | null; onClose:
           <input type="checkbox" className="mt-1" checked={usesDie} onChange={(e) => setUsesDie(e.target.checked)} />
           <span>
             Uses the die on the Master Card
-            <span className="block text-muted">Auto schedule then never plans two Job Orders with the same die at the same time.</span>
+            <span className="block text-muted">The schedule then never plans two Job Orders with the same die at the same time.</span>
           </span>
         </label>
         <label className="flex items-start gap-2 text-sm sm:col-span-2">

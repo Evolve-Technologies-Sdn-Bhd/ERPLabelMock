@@ -139,7 +139,7 @@ export async function deliveryCheck(db: DbOrTx, now: Date) {
       else add("NOT_PLANNABLE", "risk", `${u.process} can't be planned: ${u.detail}.`, FIX[u.reason].action, u.reason === "UNIT_MISMATCH" && w.pjo.masterCardRevision ? `/bom/master-card/${w.pjo.masterCardRevision.productId}` : FIX[u.reason].path);
       const applied = input.appliedOps.filter((o) => o.workOrderId === w.id);
       const missing = job.steps.filter((s) => !s.completed && s.remainingQty > 0 && !s.runningMachineId && !applied.some((o) => o.woProcessId === s.woProcessId));
-      if (!failed.length && missing.length) add("NOT_IN_PLAN", "risk", `${missing.map((s) => s.processName).join(", ")} ${missing.length === 1 ? "is" : "are"} not in the applied plan.`, "Run Auto schedule", null);
+      if (!failed.length && missing.length) add("NOT_IN_PLAN", "risk", `${missing.map((s) => s.processName).join(", ")} ${missing.length === 1 ? "is" : "are"} not in the applied plan.`, "Replan", null);
       for (const p of open) {
         const mine = applied.filter((o) => o.woProcessId === p.id);
         if (!mine.length) continue;
@@ -147,7 +147,7 @@ export async function deliveryCheck(db: DbOrTx, now: Date) {
         const stop = Math.max(...mine.map((o) => o.plannedEnd.getTime()));
         if (p.status === "RUNNING" && stop < now.getTime() - SLACK) add("BEHIND", "risk", `${p.process.name} should have ended ${clock(new Date(stop))} and is still running.`, "Check the machine and its output");
         // Later steps wait for this one, so only the first open step counts.
-        if (p.status !== "RUNNING" && p === open[0] && !stuckOn.has(p.id) && start < now.getTime() - SLACK) add("BEHIND", "risk", p.startedAt ? `${p.process.name} is stopped with work left; nobody has checked in to carry on.` : `${p.process.name} should have started ${clock(new Date(start))}; nobody has checked in.`, "Check In, or run Auto schedule again");
+        if (p.status !== "RUNNING" && p === open[0] && !stuckOn.has(p.id) && start < now.getTime() - SLACK) add("BEHIND", "risk", p.startedAt ? `${p.process.name} is stopped with work left; nobody has checked in to carry on.` : `${p.process.name} should have started ${clock(new Date(start))}; nobody has checked in.`, "Check In, or replan");
       }
     }
 
@@ -156,7 +156,7 @@ export async function deliveryCheck(db: DbOrTx, now: Date) {
       const m = p.assignedMachineId ? machine.get(p.assignedMachineId) : undefined;
       const halt = stuckOn.get(p.id);
       const planned = down.find((x) => (!x.expectedReadyAt || x.estimatePassed) && x.waiting.some((s) => s.woProcessId === p.id));
-      if (planned) add("PLANNED_DOWN", "risk", `${p.process.name} is planned on ${planned.machineCode}, which is down.`, "Run Auto schedule", null);
+      if (planned) add("PLANNED_DOWN", "risk", `${p.process.name} is planned on ${planned.machineCode}, which is down.`, "Replan", null);
       if (p.changes.length) add("MACHINE_CHANGE", "risk", `A machine change for ${p.process.name} waits for approval; nobody can check in.`, "Approve or reject it", "/shopfloor/machine-output-control?tab=changes");
       else if (halt) {
         const { m: d, s } = halt;
@@ -217,12 +217,12 @@ export async function deliveryCheck(db: DbOrTx, now: Date) {
       const wait = longestWait(ops, forecast.operations, now);
       let reason: { code: string; text: string; action: string; path: string | null };
       if (alone?.lateMinutes !== 0) reason = { code: "NO_TIME", text: "Too little time left, even if it runs before everything else.", action: "Allow split or partial transfer, add a shift, or agree a new date", path: `/flows/authorise?wo=${w.id}` };
-      else if (replanned?.lateMinutes === 0) reason = { code: "REPLAN", text: "The applied plan now finishes it late, but a new plan would not.", action: "Run Auto schedule", path: null };
+      else if (replanned?.lateMinutes === 0) reason = { code: "REPLAN", text: "The applied plan now finishes it late, but a new plan would not.", action: "Replan", path: null };
       else
         reason = {
           code: "QUEUE",
           text: wait ? `${name(wait.op.woProcessId)} waits ${hours(wait.minutes)} for ${machine.get(wait.op.machineId)!.code}, busy with ${wait.ahead.slice(0, 3).map((id) => woNo.get(id) ?? "another job").join(", ")}${wait.ahead.length > 3 ? ` and ${wait.ahead.length - 3} more` : ""}.` : "Other jobs go first.",
-          action: "Urgent insert or a higher priority, allow a split, or add a shift",
+          action: "Put first or a higher priority, allow a split, or add a shift",
           path: null,
         };
       issues.unshift({ ...reason, severity: "late" });

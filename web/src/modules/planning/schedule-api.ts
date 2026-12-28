@@ -277,6 +277,13 @@ export const useMachineJobs = (machineId: string) =>
 export const useScheduleBoard = (from: string | undefined, days: number) =>
   useQuery({ queryKey: ["planning", "schedule", from, days], queryFn: () => api.get<ScheduleBoard>(`/planning/schedule${qs({ from, days })}`), refetchInterval: 60_000 });
 
+export interface ScheduleSettings {
+  horizonDays: number;
+  frozenHours: number;
+  finishHours: number;
+}
+export const useScheduleSettings = () => useQuery({ queryKey: ["planning", "schedule", "settings"], queryFn: () => api.get<ScheduleSettings>("/planning/schedule/settings") });
+
 export const useScheduleRun = (id: string | null) =>
   useQuery({ queryKey: ["planning", "schedule", "run", id], queryFn: () => api.get<ScheduleRun>(`/planning/schedule/runs/${id}`), enabled: !!id });
 

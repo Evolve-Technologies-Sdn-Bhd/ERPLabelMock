@@ -11,8 +11,8 @@ import { waitingForMaterial } from "./start-gate";
  * The plan follows the material by itself (user request 2026-12-23): an order
  * gets its place as soon as its material is ready, and gives it up when the
  * material is taken away before it started. It is planned by priority, then
- * required date; running steps never move. The planner's own settings of the
- * applied plan (days ahead, frozen window, QC and packing) are kept.
+ * required date; running steps never move. The schedule settings apply
+ * (days ahead, frozen window, QC and packing).
  *
  * It compares the orders with the applied plan, so it can be called after any
  * change and does nothing when the plan is right.
@@ -34,7 +34,7 @@ async function reschedule(tx: Tx, a: Actor, now: Date) {
   });
   if (!orders.length) return null;
   const applied = await currentRun(tx);
-  const summary = (applied?.summary ?? {}) as { horizonDays?: number; frozenHours?: number; unscheduled?: { workOrderId: string; reason: string }[] };
+  const summary = (applied?.summary ?? {}) as { unscheduled?: { workOrderId: string; reason: string }[] };
   const planned = new Set(applied ? (await tx.scheduleOperation.findMany({ where: { runId: applied.id }, distinct: ["workOrderId"], select: { workOrderId: true } })).map((o) => o.workOrderId) : []);
   // No speed, no machine …: planning again would not help.
   const failed = new Set(summary.unscheduled?.filter((u) => u.reason !== "WAITING_FOR_MATERIAL").map((u) => u.workOrderId));
@@ -44,7 +44,7 @@ async function reschedule(tx: Tx, a: Actor, now: Date) {
   if (!add.length && !drop.length) return null;
   const names = (list: typeof orders) => `${list.slice(0, 5).map((o) => o.woNo).join(", ")}${list.length > 5 ? ` and ${list.length - 5} more` : ""}`;
   const reason = [add.length ? `Ready to plan: ${names(add)}` : "", drop.length ? `Waits for material again: ${names(drop)}` : ""].filter(Boolean).join(". ");
-  const run = await createRun(tx, a.ctx, a.user, now, { horizonDays: summary.horizonDays ?? 14, frozenHours: summary.frozenHours ?? 0 }, null, reason);
+  const run = await createRun(tx, a.ctx, a.user, now, null, reason);
   return commitRun(tx, a.ctx, a.user, now, run);
 }
 

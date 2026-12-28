@@ -105,7 +105,7 @@ export async function loadCutQueue(deps: StoryDeps) {
     at(35);
     await post(`/shopfloor/sessions/${s1.sessionId}/outputs`, { goodQty: 4000, rejectQty: 0, clientTxnId: txn() });
     const jo2 = await order(2, "FG-20101", 3000);
-    const cut = await post<{ id: string }>("/planning/schedule/urgent", { workOrderId: jo2.id, reason: "Customer line stops tonight without these labels", horizonDays: 14, frozenHours: 0 });
+    const cut = await post<{ id: string }>("/planning/schedule/urgent", { workOrderId: jo2.id, reason: "Customer line stops tonight without these labels" });
     await post(`/planning/schedule/runs/${cut.id}/apply`);
     console.log(`Cut queue demo: ${jo1.woNo} is running with 4,000 of 10,000 made; urgent ${jo2.woNo} goes right after it, before ${jo3.woNo}.`);
   } finally {

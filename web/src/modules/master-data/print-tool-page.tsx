@@ -58,7 +58,7 @@ const rev = (n: number) => `Rev ${String(n).padStart(2, "0")}`;
 
 export function PrintToolPage() {
   const { can } = useAuth();
-  const manage = can("planning.master.manage");
+  const manage = can("core.tooling.manage");
   const { get, set, page } = useUrlFilters();
   const filters = useColumnFilters("printTools");
   const p = { page, q: get("q"), type: get("type"), status: get("status"), ...filters.query };
@@ -416,7 +416,7 @@ export function WorkOrderToolsCard({ workOrderId, artworkRevision }: { workOrder
             <span className="flex flex-wrap items-center gap-2">
               {(t.maxImpressions || t.usedImpressions > 0) && <Life tool={t} />}
               <Badge tone={STATE[t.state][1]}>{STATE[t.state][0]}</Badge>
-              {(can("planning.master.manage") || can("shopfloor.output.record")) && (
+              {(can("core.tooling.manage") || can("shopfloor.output.record")) && (
                 <Button size="sm" variant="ghost" onClick={() => setUsing(t)}>
                   Record use
                 </Button>

@@ -123,7 +123,7 @@ export async function notifications(deps: Deps, user: AuthUser, alerts: Alert[])
   if (can("shopfloor.handover.view"))
     for (const h of await db.shiftHandover.findMany({ where: { receivedAt: null }, orderBy: { givenAt: "desc" }, take: 10, include: { shift: { select: { name: true } } } }))
       out.push({ key: `sho-${h.id}`, area: "MACHINES", severity: "medium", type: "Shift handover", record: `${h.shift.name}, ${dateColumnKey(h.day)}`, reason: `${h.area ? `${h.area}: ` : ""}${h.notes.slice(0, 140)}`, at: h.givenAt, role: "Production Supervisor", action: "Read and receive it", path: "/shopfloor/shift-handover?open=1" });
-  if (can("planning.master.view"))
+  if (can("core.tooling.view"))
     for (const t of await db.printTool.findMany({ where: { status: "ACTIVE", usedImpressions: { gte: db.printTool.fields.maxImpressions } }, orderBy: { code: "asc" }, take: 20 }))
       out.push({ key: `tool-${t.id}-${t.maxImpressions}`, area: "MATERIAL", severity: "medium", type: "Print tool at its limit", record: t.code, reason: `${t.usedImpressions.toLocaleString("en-US")} of ${t.maxImpressions!.toLocaleString("en-US")} impressions used.`, at: null, role: "Pre-press", action: "Check or replace the tool", path: `/master-data/print-tool-master?q=${encodeURIComponent(t.code)}` });
   if (can("bom.approval.manage")) {

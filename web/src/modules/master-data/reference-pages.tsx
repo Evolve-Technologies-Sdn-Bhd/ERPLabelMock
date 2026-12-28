@@ -45,6 +45,8 @@ interface FieldDef {
 
 interface MasterConfig<T> {
   path: ReferencePath;
+  /** Permission to add and edit. */
+  manage: string;
   title: string;
   noun: string;
   description: string;
@@ -75,7 +77,7 @@ function ReferenceMasterPage<T extends { id: string; code: string; status: Recor
   setStatus: (v: RecordStatus | "") => void;
 }) {
   const { can } = useAuth();
-  const manage = can("bom.material.manage");
+  const manage = can(config.manage);
   const toast = useToast();
   const [editing, setEditing] = useState<T | "new" | null>(null);
   const toggle = useReferenceMutation((r: T) => api.put(`/master-data/${config.path}/${r.id}/status`, { status: r.status === "ACTIVE" ? "INACTIVE" : "ACTIVE" }));
@@ -211,6 +213,7 @@ export function UnitOfMeasurePage() {
   const rows = useUnitsOfMeasure(f.params);
   const config: MasterConfig<UnitOfMeasure> = {
     path: "uoms",
+    manage: "core.unit.manage",
     title: "Unit of Measure",
     noun: "unit",
     description: "Units used by products, materials, UOM conversions and orders. Only active units are offered in forms; records keep the unit they were saved with.",
@@ -236,6 +239,7 @@ export function CustomerMasterPage() {
   const rows = useCustomers(f.params);
   const config: MasterConfig<Customer> = {
     path: "customers",
+    manage: "core.customer.manage",
     title: "Customer Master",
     noun: "customer",
     description: "Customers who order labels. The Master Card header picks its customer code from here; a released card gives the part and its shipping labels the customer's name.",
@@ -281,6 +285,7 @@ export function EndUserMasterPage() {
   for (const c of customers.data ?? []) options[c.id] = `${c.code} · ${c.name}${c.status !== "ACTIVE" ? " (inactive)" : ""}`;
   const config: MasterConfig<EndUser> = {
     path: "end-users",
+    manage: "core.enduser.manage",
     title: "End User Master",
     noun: "end user",
     description: "Who finally uses the labelled product (the Master Card header \"End user\"), optionally under one customer, with the requirements that follow them.",
@@ -308,6 +313,7 @@ export function SupplierMasterPage() {
   const rows = useSuppliers(f.params);
   const config: MasterConfig<Supplier> = {
     path: "suppliers",
+    manage: "core.supplier.manage",
     title: "Supplier Master",
     noun: "supplier",
     description: "Suppliers of label stock, inks, consumables and tooling. Product Master, dies and IQC receiving pick the supplier from here.",
@@ -340,6 +346,7 @@ export function WarehouseMasterPage() {
   const [locations, setLocations] = useState<string | null>(null);
   const config: MasterConfig<Warehouse> = {
     path: "warehouses",
+    manage: "core.warehouse.manage",
     title: "Warehouse Master",
     noun: "warehouse",
     description: "Places where things are kept: dies, print tools, ink batches and rolls name one of these locations. Stock quantities are kept in the WMS, not here.",
@@ -373,7 +380,7 @@ export function WarehouseMasterPage() {
 
 function LocationsDialog({ warehouse, onClose }: { warehouse: Warehouse; onClose: () => void }) {
   const { can } = useAuth();
-  const manage = can("bom.material.manage");
+  const manage = can("core.warehouse.manage");
   const toast = useToast();
   const [form, setForm] = useState({ code: "", description: "" });
   const { field, handle, setError } = useFormError();

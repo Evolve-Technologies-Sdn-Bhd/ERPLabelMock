@@ -405,7 +405,7 @@ export function materialMovementRoutes(deps: Deps) {
 
   // ----- Reason codes ----------------------------------------------------------
   const category = z.enum(["ADDITIONAL_ISSUE", "REJECT", "SCRAP", "DOWNTIME", "BREAKDOWN", "MACHINE_CHANGE", "HOLD"]);
-  r.get("/reasons", requireAnyPermission(...MATERIAL_VIEW, "planning.reason.manage"), async (req, res) => {
+  r.get("/reasons", requireAnyPermission(...MATERIAL_VIEW, "planning.reason.view", "planning.reason.manage"), async (req, res) => {
     const f = query(req, z.object({ category: category.optional(), status: z.enum(["ACTIVE", "INACTIVE"]).optional() }));
     const rows = await db.reasonCode.findMany({ where: { ...(f.category ? { category: f.category } : {}), ...(f.status ? { status: f.status } : {}) }, orderBy: [{ category: "asc" }, { code: "asc" }] });
     res.json(ok(rows.map((x) => ({ id: x.id, category: x.category, code: x.code, description: x.description, status: x.status }))));

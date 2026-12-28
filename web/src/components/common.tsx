@@ -98,9 +98,9 @@ function FullPageHeader({
 }
 
 /* ---------- Tabs (state kept by the caller, usually in the URL) ---------- */
-export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: T; label: ReactNode }[]; value: T; onChange: (id: T) => void }) {
+export function Tabs<T extends string>({ tabs, value, onChange, wrap }: { tabs: { id: T; label: ReactNode }[]; value: T; onChange: (id: T) => void; /** Many tabs: more than one line, none out of sight. */ wrap?: boolean }) {
   return (
-    <div role="tablist" className="tabs tabs-box mb-4 w-fit max-w-full flex-nowrap overflow-x-auto">
+    <div role="tablist" className={cn("tabs tabs-box mb-4 w-fit max-w-full", wrap ? "flex-wrap rounded-box!" : "flex-nowrap overflow-x-auto")}>
       {tabs.map((t) => (
         <button
           key={t.id}

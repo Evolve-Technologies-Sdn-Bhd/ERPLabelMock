@@ -36,8 +36,9 @@ const listSchema = z.object({ q: z.string().trim().max(60).optional(), status: z
 export function planningMasterRoutes(deps: Deps) {
   const r = Router();
   const { db } = deps;
-  const VIEW = requireAnyPermission("planning.master.view", "shopfloor.output.view", "shopfloor.handheld", "planning.jo.view");
-  const MANAGE = requirePermission("planning.master.manage");
+  const VIEW = requireAnyPermission("core.process.view", "core.machine.view", "core.device.view", "core.tooling.view", "shopfloor.routine.view", "shopfloor.output.view", "shopfloor.handheld", "planning.jo.view");
+  const MANAGE_PROCESS = requirePermission("core.process.manage");
+  const MANAGE_MACHINE = requirePermission("core.machine.manage");
 
   // ----- Process ---------------------------------------------------------
   const limit = pctIn.nullable().optional();
@@ -64,7 +65,7 @@ export function planningMasterRoutes(deps: Deps) {
     });
     res.json(ok(rows.map(({ _count, ...p }) => ({ ...processView(p), categoryCount: _count.categories }))));
   });
-  r.post("/processes", MANAGE, async (req, res) => {
+  r.post("/processes", MANAGE_PROCESS, async (req, res) => {
     const user = requireUser(req);
     const input = body(req, processSchema);
     checkLimits(input);
@@ -78,7 +79,7 @@ export function planningMasterRoutes(deps: Deps) {
     });
     res.status(201).json(ok(row));
   });
-  r.patch("/processes/:id", MANAGE, async (req, res) => {
+  r.patch("/processes/:id", MANAGE_PROCESS, async (req, res) => {
     const user = requireUser(req);
     const { id } = params(req, idParam);
     const input = changes(req, processSchema.omit({ code: true }).partial());
@@ -97,7 +98,7 @@ export function planningMasterRoutes(deps: Deps) {
     });
     res.json(ok(row));
   });
-  r.put("/processes/:id/status", MANAGE, async (req, res) => {
+  r.put("/processes/:id/status", MANAGE_PROCESS, async (req, res) => {
     const { id } = params(req, idParam);
     const { status } = body(req, statusSchema);
     res.json(ok(await setStatus("process", id, status, req)));
@@ -126,7 +127,7 @@ export function planningMasterRoutes(deps: Deps) {
       ),
     );
   });
-  r.post("/machine-categories", MANAGE, async (req, res) => {
+  r.post("/machine-categories", MANAGE_MACHINE, async (req, res) => {
     const user = requireUser(req);
     const { processIds, ...input } = body(req, categorySchema);
     const row = await db.$transaction(async (tx) => {
@@ -140,7 +141,7 @@ export function planningMasterRoutes(deps: Deps) {
     });
     res.status(201).json(ok(row));
   });
-  r.patch("/machine-categories/:id", MANAGE, async (req, res) => {
+  r.patch("/machine-categories/:id", MANAGE_MACHINE, async (req, res) => {
     const user = requireUser(req);
     const { id } = params(req, idParam);
     const { processIds, ...input } = changes(req, categorySchema.omit({ code: true }).partial());
@@ -166,7 +167,7 @@ export function planningMasterRoutes(deps: Deps) {
     });
     res.json(ok(row));
   });
-  r.put("/machine-categories/:id/status", MANAGE, async (req, res) => {
+  r.put("/machine-categories/:id/status", MANAGE_MACHINE, async (req, res) => {
     const { id } = params(req, idParam);
     const { status } = body(req, statusSchema);
     res.json(ok(await setStatus("machine_category", id, status, req)));
@@ -183,7 +184,7 @@ export function planningMasterRoutes(deps: Deps) {
     });
     res.json(ok(users));
   });
-  r.put("/machine-categories/:id/operators", MANAGE, async (req, res) => {
+  r.put("/machine-categories/:id/operators", MANAGE_MACHINE, async (req, res) => {
     const user = requireUser(req);
     const { id } = params(req, idParam);
     const { userIds } = body(req, z.object({ userIds: z.array(z.uuid()).max(500) }));
@@ -245,7 +246,7 @@ export function planningMasterRoutes(deps: Deps) {
       ),
     );
   });
-  r.post("/machines", MANAGE, async (req, res) => {
+  r.post("/machines", MANAGE_MACHINE, async (req, res) => {
     const user = requireUser(req);
     const input = body(req, machineSchema);
     repeatRange(input);
@@ -258,7 +259,7 @@ export function planningMasterRoutes(deps: Deps) {
     });
     res.status(201).json(ok(row));
   });
-  r.patch("/machines/:id", MANAGE, async (req, res) => {
+  r.patch("/machines/:id", MANAGE_MACHINE, async (req, res) => {
     const user = requireUser(req);
     const { id } = params(req, idParam);
     const input = changes(req, machineSchema.omit({ code: true }).partial());
@@ -282,7 +283,7 @@ export function planningMasterRoutes(deps: Deps) {
     });
     res.json(ok(row));
   });
-  r.put("/machines/:id/active", MANAGE, async (req, res) => {
+  r.put("/machines/:id/active", MANAGE_MACHINE, async (req, res) => {
     const user = requireUser(req);
     const { id } = params(req, idParam);
     const { isActive } = body(req, z.object({ isActive: z.boolean() }));
@@ -304,7 +305,7 @@ export function planningMasterRoutes(deps: Deps) {
   });
 
   // ----- Handheld devices ------------------------------------------------
-  r.get("/handheld-devices", requireAnyPermission("shopfloor.device.manage", "planning.master.view"), async (_req, res) => {
+  r.get("/handheld-devices", requireAnyPermission("shopfloor.device.manage", "core.device.view"), async (_req, res) => {
     const rows = await db.handheldDevice.findMany({ orderBy: { lastSeenAt: "desc" }, include: { assignedMachine: { select: { id: true, code: true, name: true } } } });
     const users = await db.user.findMany({ where: { id: { in: rows.map((d) => d.lastUserId).filter((x): x is string => !!x) } }, select: { id: true, fullName: true } });
     const nameOf = new Map(users.map((u) => [u.id, u.fullName]));

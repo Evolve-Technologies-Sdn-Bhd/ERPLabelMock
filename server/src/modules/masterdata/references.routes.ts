@@ -1,4 +1,4 @@
-import { Router, type RequestHandler } from "express";
+import { Router } from "express";
 import { z } from "zod";
 import type { Deps } from "../../deps";
 import { errors } from "../../lib/errors";
@@ -29,6 +29,8 @@ interface Delegate {
 
 interface MasterDef {
   path: string;
+  /** Permission to add and edit. */
+  manage: string;
   /** Prisma model accessor on a transaction / client. */
   model: (db: Tx) => unknown;
   label: string;
@@ -39,7 +41,6 @@ interface MasterDef {
   search: string[];
   orderBy?: object;
   include?: object;
-  manage: RequestHandler;
   /** Extra checks on the merged record, inside the transaction. */
   check?: (tx: Tx, merged: Record<string, unknown>, id: string | null) => Promise<void>;
   /** Input -> columns (e.g. "HH:MM" -> minutes). */
@@ -57,9 +58,16 @@ const email = z
   .refine((v) => v === null || v === undefined || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), "Enter a valid e-mail address");
 const listSchema = z.object({ q: z.string().trim().max(60).optional(), status: z.enum(["ACTIVE", "INACTIVE"]).optional() });
 
+/** Every form picks from these lists, so many may read them; the page of a master in the menu has its own `core.*.view`. */
 const VIEW = requireAnyPermission(
+  "core.unit.view",
+  "core.customer.view",
+  "core.enduser.view",
+  "core.supplier.view",
+  "core.warehouse.view",
+  "core.product.view",
+  "core.tooling.view",
   "bom.view",
-  "planning.master.view",
   "planning.pjo.view",
   "planning.mrs.view",
   "shopfloor.output.view",
@@ -67,7 +75,7 @@ const VIEW = requireAnyPermission(
   "qc.iqc.view",
   "qc.oqc.view",
 );
-const MANAGE_REFS = requirePermission("bom.material.manage");
+const MANAGE_WAREHOUSE = requirePermission("core.warehouse.manage");
 
 export const UOM_KINDS = ["COUNT", "LENGTH", "AREA", "WEIGHT", "VOLUME", "PACK"] as const;
 export const WAREHOUSE_KINDS = ["RAW_MATERIAL", "WIP", "FINISHED_GOODS", "QUARANTINE", "OTHER"] as const;
@@ -75,11 +83,11 @@ export const WAREHOUSE_KINDS = ["RAW_MATERIAL", "WIP", "FINISHED_GOODS", "QUARAN
 const MASTERS: MasterDef[] = [
   {
     path: "uoms",
+    manage: "core.unit.manage",
     model: (db) => db.unitOfMeasure,
     label: "Unit",
     entity: "uom",
     audit: "UOM",
-    manage: MANAGE_REFS,
     search: ["code", "name"],
     orderBy: [{ kind: "asc" }, { code: "asc" }],
     create: z.object({
@@ -91,11 +99,11 @@ const MASTERS: MasterDef[] = [
   },
   {
     path: "customers",
+    manage: "core.customer.manage",
     model: (db) => db.customer,
     label: "Customer",
     entity: "customer",
     audit: "CUSTOMER",
-    manage: MANAGE_REFS,
     search: ["code", "name", "shortName"],
     create: z.object({
       code: code(20, "customer code"),
@@ -124,11 +132,11 @@ const MASTERS: MasterDef[] = [
   },
   {
     path: "end-users",
+    manage: "core.enduser.manage",
     model: (db) => db.endUser,
     label: "End user",
     entity: "end_user",
     audit: "END_USER",
-    manage: MANAGE_REFS,
     search: ["code", "name", "industry"],
     include: { customer: { select: { id: true, code: true, name: true } } },
     create: z.object({
@@ -151,11 +159,11 @@ const MASTERS: MasterDef[] = [
   },
   {
     path: "suppliers",
+    manage: "core.supplier.manage",
     model: (db) => db.supplier,
     label: "Supplier",
     entity: "supplier",
     audit: "SUPPLIER",
-    manage: MANAGE_REFS,
     search: ["code", "name", "supplies"],
     create: z.object({
       code: code(20, "supplier code"),
@@ -172,11 +180,11 @@ const MASTERS: MasterDef[] = [
   },
   {
     path: "warehouses",
+    manage: "core.warehouse.manage",
     model: (db) => db.warehouse,
     label: "Warehouse",
     entity: "warehouse",
     audit: "WAREHOUSE",
-    manage: MANAGE_REFS,
     search: ["code", "name"],
     include: { locations: { orderBy: { code: "asc" } } },
     create: z.object({
@@ -193,6 +201,7 @@ export function referenceRoutes(deps: Deps) {
   const { db } = deps;
 
   for (const m of MASTERS) {
+    const manage = requirePermission(m.manage);
     const of = (x: Tx) => m.model(x) as Delegate;
     const view = (row: Row) => (m.view ? m.view(row) : row);
     const toData = (input: Record<string, unknown>) => (m.toData ? m.toData(input) : input);
@@ -207,7 +216,7 @@ export function referenceRoutes(deps: Deps) {
       res.json(ok(rows.map(view)));
     });
 
-    r.post(`/${m.path}`, m.manage, async (req, res) => {
+    r.post(`/${m.path}`, manage, async (req, res) => {
       const user = requireUser(req);
       const input = body(req, m.create) as Record<string, unknown> & { code: string };
       const row = await db.$transaction(async (tx) => {
@@ -221,7 +230,7 @@ export function referenceRoutes(deps: Deps) {
       res.status(201).json(ok(view(row!)));
     });
 
-    r.patch(`/${m.path}/:id`, m.manage, async (req, res) => {
+    r.patch(`/${m.path}/:id`, manage, async (req, res) => {
       const user = requireUser(req);
       const { id } = params(req, idParam);
       const input = changes(req, m.create.omit({ code: true }).partial()) as Record<string, unknown>;
@@ -240,7 +249,7 @@ export function referenceRoutes(deps: Deps) {
       res.json(ok(view(row!)));
     });
 
-    r.put(`/${m.path}/:id/status`, m.manage, async (req, res) => {
+    r.put(`/${m.path}/:id/status`, manage, async (req, res) => {
       const user = requireUser(req);
       const { id } = params(req, idParam);
       const { status } = body(req, statusSchema);
@@ -263,7 +272,7 @@ export function referenceRoutes(deps: Deps) {
 
   // ----- Storage locations (inside a warehouse) --------------------------------
   const locationSchema = z.object({ code: code(30, "location code"), description: text(120) });
-  r.post("/warehouses/:id/locations", MANAGE_REFS, async (req, res) => {
+  r.post("/warehouses/:id/locations", MANAGE_WAREHOUSE, async (req, res) => {
     const user = requireUser(req);
     const { id } = params(req, idParam);
     const input = body(req, locationSchema);
@@ -280,7 +289,7 @@ export function referenceRoutes(deps: Deps) {
     });
     res.status(201).json(ok(row));
   });
-  r.patch("/locations/:id", MANAGE_REFS, async (req, res) => {
+  r.patch("/locations/:id", MANAGE_WAREHOUSE, async (req, res) => {
     const { id } = params(req, idParam);
     const input = changes(req, locationSchema.omit({ code: true }).extend({ status: z.enum(["ACTIVE", "INACTIVE"]).optional() }));
     const row = await db.$transaction(async (tx) => {

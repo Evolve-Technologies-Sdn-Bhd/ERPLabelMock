@@ -10,7 +10,9 @@ import { STARTER_DEFECTS } from "../modules/qc/defect-defaults";
  * - permission catalog mirrored into `permissions` (removed keys deactivated),
  * - suggested role templates created when missing (grants applied once, at
  *   creation; afterwards administrators own them). Brand-new catalog keys are
- *   granted to existing system roles whose template lists them.
+ *   granted to existing system roles whose template lists them; a new key split
+ *   off from an older one (`from`) goes to every role that holds the older one
+ *   instead, so nobody gains or loses a page by the split.
  * - document number sequences inserted when missing.
  * - default units of measure inserted when missing (never changed afterwards).
  * - starter reason codes / defects for a label plant, only where the list is empty.
@@ -32,6 +34,16 @@ export async function syncReferenceData(db: Db, opts: { starterLists?: boolean }
     const catalogKeys = new Set(PERMISSIONS.map((p) => p.key));
     await tx.permission.updateMany({ where: { key: { notIn: [...catalogKeys] } }, data: { isActive: false } });
 
+    const split = new Set<string>();
+    for (const p of PERMISSIONS) {
+      if (!p.from || !newKeys.has(p.key)) continue;
+      const holders = await tx.rolePermission.findMany({ where: { permissionKey: p.from, role: { code: { not: ADMIN_ROLE_CODE } } }, select: { roleId: true } });
+      split.add(p.key);
+      if (!holders.length) continue;
+      await tx.rolePermission.createMany({ data: holders.map((h) => ({ roleId: h.roleId, permissionKey: p.key })), skipDuplicates: true });
+      summary.grantsAdded += holders.length;
+    }
+
     for (const t of ROLE_TEMPLATES) {
       const role = await tx.role.findUnique({ where: { code: t.code } });
       // Administrator's grants are implicit (all keys); no rows needed.
@@ -45,7 +57,7 @@ export async function syncReferenceData(db: Db, opts: { starterLists?: boolean }
         });
         summary.rolesCreated++;
       } else if (role.isSystem) {
-        const fresh = grants.filter((k) => newKeys.has(k));
+        const fresh = grants.filter((k) => newKeys.has(k) && !split.has(k));
         if (fresh.length) {
           await tx.rolePermission.createMany({ data: fresh.map((permissionKey) => ({ roleId: role.id, permissionKey })), skipDuplicates: true });
           summary.grantsAdded += fresh.length;

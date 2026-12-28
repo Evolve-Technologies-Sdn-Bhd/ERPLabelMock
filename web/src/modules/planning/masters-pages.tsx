@@ -21,7 +21,7 @@ import { useDevices, useMachineCategories, useMachines, usePlanningMutation, use
 
 export function ProcessPage() {
   const { can } = useAuth();
-  const manage = can("planning.master.manage");
+  const manage = can("core.process.manage");
   const list = useProcesses();
   const [editing, setEditing] = useState<Process | "new" | null>(null);
   const toggle = usePlanningMutation((p: Process) => api.put(`/planning/processes/${p.id}/status`, { status: p.status === "ACTIVE" ? "INACTIVE" : "ACTIVE" }));
@@ -175,7 +175,7 @@ const FormFooter = ({ form, busy, onClose, label = "Save" }: { form: string; bus
 
 export function MachineCategoryPage() {
   const { can } = useAuth();
-  const manage = can("planning.master.manage");
+  const manage = can("core.machine.manage");
   const list = useMachineCategories();
   const [editing, setEditing] = useState<MachineCategory | "new" | null>(null);
   const [operators, setOperators] = useState<MachineCategory | null>(null);
@@ -358,7 +358,7 @@ export function HandheldDevicePage() {
 
 function MachineList() {
   const { can } = useAuth();
-  const manage = can("planning.master.manage");
+  const manage = can("core.machine.manage");
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
   const list = useMachines({ q, status });

@@ -300,6 +300,7 @@ its server tests run in four parts, each with its own MySQL, so they need nothin
   The page of a machine (any day; `canPutFirst` from the server, judged on the whole queue) has the same with a handle per job: drag it to the top, or press it.
   Drag logic for both: `queue-drag.tsx`. **Impact (2026-12-28):** "Finish before" = the applied plan replayed from now (`liveForecast()`), never its planned times, which
   can be in the past; a move to a slower machine says both times (`move.minutes` / `move.from`).
+  Late, everywhere = expected ready now after the end of the required date; never judged on the stored times of a plan.
 - **Replan, Put first and schedule settings (2026-12-28, user request; replaces the Auto schedule and Urgent insert forms):**
   Replan (Machine Schedule) calculates at once and shows the review; leaving it undecided discards the draft. Put first is on the
   Job Order (`WipDialog` and the Job Order page, `canPutFirst()`) and asks only the reason; the cut-queue journey also asks which Job Order.

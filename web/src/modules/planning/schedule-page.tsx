@@ -112,7 +112,7 @@ function ScheduleBoard() {
         <ErrorState error={board.error} onRetry={() => void board.refetch()} />
       ) : (
         <>
-          <RunStrip run={run} />
+          <RunStrip run={run} late={board.data?.late ?? []} />
           <DeliveryCheck onOpen={setWip} />
           <Timeline board={board.data!} onOpen={setWip} onMachine={(id) => navigate(`/planning/machine-schedule/${id}`)} onCut={onCut} canMove={can("shopfloor.machine.change.approve")} />
           {run && run.summary.unscheduled.length > 0 && <UnscheduledList run={run} />}
@@ -128,7 +128,7 @@ function ScheduleBoard() {
   );
 }
 
-export function RunStrip({ run }: { run: ScheduleRun | null }) {
+export function RunStrip({ run, late }: { run: ScheduleRun | null; late: string[] }) {
   if (!run)
     return (
       <div className="rounded-md edge bg-surface p-4 text-sm text-muted">
@@ -147,7 +147,7 @@ export function RunStrip({ run }: { run: ScheduleRun | null }) {
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
       {stat("Applied plan", run.runNo, s.automatic ? `Updated by itself · ${formatDateTime(run.decidedAt)}` : `${run.kind === "URGENT_INSERT" ? "Put first" : "Replan"} · ${formatDateTime(run.decidedAt)}${run.decidedByName ? ` · ${run.decidedByName}` : ""}`, s.automatic ? (run.reason ?? undefined) : undefined)}
       {stat("Steps planned", s.operationCount, `${s.jobCount} Job Orders · ${s.machinesUsed.length} machines`)}
-      {stat("Late when it was calculated", <span className={cn(s.late.length && "text-danger")}>{s.late.length}</span>, s.late.slice(0, 3).map((l) => l.woNo).join(", ") || "All on time")}
+      {stat("Expected late now", <span className={cn(late.length && "text-danger")}>{late.length}</span>, late.slice(0, 3).join(", ") || "All on time")}
       {stat("Not planned", <span className={cn(s.unscheduled.length && "text-warning")}>{s.unscheduled.length}</span>, s.unscheduled.length ? "See the list below" : "Every open step is planned")}
     </div>
   );

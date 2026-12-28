@@ -70,6 +70,8 @@ export function scheduleRoutes(deps: Deps) {
         sessions: await boardSessions(db, now, range, live),
         downtime: await boardDowntime(db, deps.now(), range),
         run: run ? await runView(db, run.id, { range, live, now }) : null,
+        /** Job Orders ready after their required date if the plan goes on from now. */
+        late: live.forecast.jobs.filter((j) => (j.lateMinutes ?? 0) > 0).map((j) => j.woNo),
         drafts,
         interruptions: await interruptionsForBoard(db, deps.now(), range),
       }),

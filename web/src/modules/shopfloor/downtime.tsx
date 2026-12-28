@@ -93,7 +93,7 @@ export function DowntimeList() {
           </Select>
         </>
       }
-      empty={<p className="px-4 py-12 text-center text-sm text-muted">No stops recorded. Operators record them on the handheld while a job is running.</p>}
+      empty={<p className="px-4 py-12 text-center text-sm text-muted">No stops recorded. They are recorded while a job is running: on the handheld, or here with Help › Machine stop.</p>}
     />
   );
 }

@@ -14,6 +14,7 @@ import { useToast } from "@/stores/toast";
 import { ChangeMachineDialog, type MovableStep } from "@/modules/planning/order-dialogs";
 import { useMachines, usePlanningMutation, type MachineStatus } from "@/modules/planning/api";
 import { DowntimeList, type OpenStop } from "./downtime";
+import { ReportBreakdownDialog } from "./report-breakdown";
 
 export interface BoardMachine {
   stop: OpenStop | null;
@@ -127,9 +128,23 @@ export function MachineOutputControlPage() {
 /** Shopfloor › Machine Downtime: machines that broke down, and stops while the job stays checked in. */
 export function MachineDowntimePage() {
   const { can } = useAuth();
+  const [reporting, setReporting] = useState(false);
   return (
     <>
-      <PageHeader title="Machine Downtime" description="Why machines were not producing: breakdowns to repair and release, and short stops during a job." crumbs={[{ label: "Shopfloor" }, { label: "Machine Downtime" }]} />
+      <PageHeader
+        title="Machine Downtime"
+        description="Why machines were not producing: breakdowns to repair and release, and short stops during a job."
+        crumbs={[{ label: "Shopfloor" }, { label: "Machine Downtime" }]}
+        actions={
+          can("shopfloor.breakdown.report") &&
+          can("shopfloor.output.view") && (
+            <Button variant="primary" onClick={() => setReporting(true)}>
+              Report breakdown
+            </Button>
+          )
+        }
+      />
+      {reporting && <ReportBreakdownDialog onClose={() => setReporting(false)} />}
       <h2 className="mb-2 font-display text-lg font-semibold">Breakdowns</h2>
       <Breakdowns />
       {can("shopfloor.output.view") && (

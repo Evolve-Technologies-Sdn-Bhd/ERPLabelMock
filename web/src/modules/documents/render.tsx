@@ -227,11 +227,11 @@ function Header({ type, layout, letterhead, data, first, onPicture }: Props & { 
       </div>
     );
   const title = (
-    <div className={cn("shrink-0", sheet ? "text-center" : hd.logoAlign === "right" ? "text-left" : "text-right")}>
+    <div className={cn("shrink-0", sheet || hd.logoAlign === "right" ? "text-left" : "text-right")}>
       <p className="doc-accent-text text-[1.6em] leading-tight font-bold">{hd.title}</p>
       {hd.subtitle && <p className="doc-muted text-[0.9em]">{hd.subtitle}</p>}
       {(hd.showDocNo || hd.showDocDate) && (
-        <table className={cn("mt-[1mm] text-[0.9em]", sheet ? "mx-auto" : hd.logoAlign === "right" ? "mr-auto" : "ml-auto")}>
+        <table className={cn("mt-[1mm] text-[0.9em]", sheet || hd.logoAlign === "right" ? "mr-auto" : "ml-auto")}>
           <tbody>
             {hd.showDocNo && (
               <tr>
@@ -249,22 +249,22 @@ function Header({ type, layout, letterhead, data, first, onPicture }: Props & { 
         </table>
       )}
       {hd.showBarcode && data.barcode && (
-        <div className={cn("doc-barcode mt-[1mm] h-[13mm] w-[48mm]", sheet ? "mx-auto" : hd.logoAlign === "right" ? "mr-auto" : "ml-auto")}>
+        <div className={cn("doc-barcode mt-[1mm] h-[13mm] w-[48mm]", sheet || hd.logoAlign === "right" ? "mr-auto" : "ml-auto")}>
           <Barcode value={data.barcode} scale={2} height={8} />
         </div>
       )}
     </div>
   );
-  // The one barcode of the sheet (the job no.), right of the centred title.
+  // The one barcode of the sheet (the job no.), at the right end of the title row; the title is at the far left (user request 2026-12-28).
   const jobNo = data.blocks.route?.kind === "route" ? data.blocks.route.jobNo : null;
   if (sheet)
     return (
-      <div className={cn("mb-[2mm]", hd.divider && "doc-accent-border border-b-2 pb-[3mm]")}>
+      <div className={cn("mb-[6mm]", hd.divider && "doc-accent-border border-b-2 pb-[3mm]")}>
         {picture ? <img src={picture} alt={letterhead?.companyName ?? ""} onLoad={onPicture} className="block max-h-[34mm] w-full object-contain object-left" /> : brand}
-        <div className="mt-[2mm] grid grid-cols-[minmax(45mm,1fr)_auto_minmax(45mm,1fr)] items-center gap-x-[3mm]">
-          <div className="col-start-2 min-w-0">{title}</div>
+        <div className="mt-[2mm] flex items-center justify-between gap-[5mm]">
+          <div className="min-w-0">{title}</div>
           {jobNo && (
-            <div className="col-start-3 ml-auto w-full max-w-[62mm]">
+            <div className="w-[62mm] shrink-0">
               <div className="doc-barcode h-[12mm]">
                 <Barcode value={jobNo} scale={3} height={11} text={false} />
               </div>

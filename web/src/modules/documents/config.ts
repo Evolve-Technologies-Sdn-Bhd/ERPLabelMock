@@ -58,7 +58,7 @@ export interface DocTypeDef {
   orientation?: "portrait" | "landscape";
   /** Built-in layout is the title and the sections only (under the letterhead picture, when there is one): no company text, document no. / date or footer. */
   bare?: boolean;
-  /** The customer's own sheet: letterhead picture, title centred under it, serif type, no footer. */
+  /** The customer's own sheet: letterhead picture, title at the left under it, serif type, no footer. */
   sheet?: boolean;
   /** Section that came with the present content: a template saved without it takes the built-in content. */
   since?: string;

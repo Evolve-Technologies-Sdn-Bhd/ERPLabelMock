@@ -96,7 +96,7 @@ export function documentRoutes(deps: Deps) {
     res.json(ok(rows));
   });
 
-  r.post("/templates", MANAGE, async (req, res) => {
+  r.post("/templates", requirePermission("system.documents.create"), async (req, res) => {
     const user = requireUser(req);
     const input = body(req, createSchema);
     const row = await db.$transaction(async (tx) => {
@@ -127,7 +127,7 @@ export function documentRoutes(deps: Deps) {
     res.json(ok(row));
   });
 
-  r.post("/templates/:id/default", MANAGE, async (req, res) => {
+  r.post("/templates/:id/default", requirePermission("system.documents.default"), async (req, res) => {
     const user = requireUser(req);
     const { id } = params(req, idParam);
     const row = await db.$transaction(async (tx) => {
@@ -144,7 +144,7 @@ export function documentRoutes(deps: Deps) {
     res.json(ok(row));
   });
 
-  r.put("/templates/:id/status", MANAGE, async (req, res) => {
+  r.put("/templates/:id/status", requirePermission("system.documents.status"), async (req, res) => {
     const user = requireUser(req);
     const { id } = params(req, idParam);
     const { status } = body(req, statusSchema);
@@ -164,7 +164,7 @@ export function documentRoutes(deps: Deps) {
     res.json(ok(await db.documentSetting.findUnique({ where: { id: "company" } })));
   });
 
-  r.put("/settings", MANAGE, async (req, res) => {
+  r.put("/settings", requirePermission("system.documents.letterhead"), async (req, res) => {
     const user = requireUser(req);
     const input = body(req, settingsSchema);
     const row = await db.$transaction(async (tx) => {

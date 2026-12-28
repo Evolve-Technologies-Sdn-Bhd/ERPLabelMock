@@ -123,7 +123,7 @@ function LabelList() {
         actions={
           <>
             {(can("bom.create") || can("bom.artwork.upload")) && <Button onClick={() => setCreating(true)}>{can("bom.create") ? "New Part Code" : "Update artwork"}</Button>}
-            {can("bom.product.manage") && (
+            {can("bom.product.create") && (
               <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => navigate("/bom/new-product")}>
                 New Master Card
               </Button>

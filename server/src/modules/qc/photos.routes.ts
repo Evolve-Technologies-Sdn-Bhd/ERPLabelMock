@@ -26,7 +26,7 @@ export function qualityPhotoRoutes(deps: Deps) {
   const r = Router();
   const { db } = deps;
   const VIEW = requireAnyPermission("qc.iqc.view", "qc.oqc.view", "qc.ipqc.view", "qc.ncr.view");
-  const ADD = requireAnyPermission("qc.iqc.inspect", "qc.oqc.inspect", "qc.ipqc.inspect", "qc.ncr.manage");
+  const ADD = requireAnyPermission("qc.iqc.inspect", "qc.oqc.inspect", "qc.ipqc.inspect", "qc.ncr.manage", "qc.ncr.edit");
 
   r.get("/", VIEW, async (req, res) => {
     const [key, id] = one(query(req, target));

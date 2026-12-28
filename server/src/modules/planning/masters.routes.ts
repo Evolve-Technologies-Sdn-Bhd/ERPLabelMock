@@ -36,7 +36,7 @@ const listSchema = z.object({ q: z.string().trim().max(60).optional(), status: z
 export function planningMasterRoutes(deps: Deps) {
   const r = Router();
   const { db } = deps;
-  const VIEW = requireAnyPermission("core.process.view", "core.machine.view", "core.device.view", "core.tooling.view", "shopfloor.routine.view", "shopfloor.output.view", "shopfloor.handheld", "planning.jo.view");
+  const VIEW = requireAnyPermission("core.process.view", "core.machine.view", "core.machinecategory.view", "core.device.view", "core.tooling.view", "shopfloor.routine.view", "shopfloor.output.view", "shopfloor.handheld", "planning.jo.view");
   const MANAGE_PROCESS = requirePermission("core.process.manage");
   const MANAGE_MACHINE = requirePermission("core.machine.manage");
 
@@ -65,7 +65,7 @@ export function planningMasterRoutes(deps: Deps) {
     });
     res.json(ok(rows.map(({ _count, ...p }) => ({ ...processView(p), categoryCount: _count.categories }))));
   });
-  r.post("/processes", MANAGE_PROCESS, async (req, res) => {
+  r.post("/processes", requirePermission("core.process.create"), async (req, res) => {
     const user = requireUser(req);
     const input = body(req, processSchema);
     checkLimits(input);
@@ -98,7 +98,7 @@ export function planningMasterRoutes(deps: Deps) {
     });
     res.json(ok(row));
   });
-  r.put("/processes/:id/status", MANAGE_PROCESS, async (req, res) => {
+  r.put("/processes/:id/status", requirePermission("core.process.status"), async (req, res) => {
     const { id } = params(req, idParam);
     const { status } = body(req, statusSchema);
     res.json(ok(await setStatus("process", id, status, req)));
@@ -127,7 +127,7 @@ export function planningMasterRoutes(deps: Deps) {
       ),
     );
   });
-  r.post("/machine-categories", MANAGE_MACHINE, async (req, res) => {
+  r.post("/machine-categories", requirePermission("core.machinecategory.create"), async (req, res) => {
     const user = requireUser(req);
     const { processIds, ...input } = body(req, categorySchema);
     const row = await db.$transaction(async (tx) => {
@@ -141,7 +141,7 @@ export function planningMasterRoutes(deps: Deps) {
     });
     res.status(201).json(ok(row));
   });
-  r.patch("/machine-categories/:id", MANAGE_MACHINE, async (req, res) => {
+  r.patch("/machine-categories/:id", requirePermission("core.machinecategory.manage"), async (req, res) => {
     const user = requireUser(req);
     const { id } = params(req, idParam);
     const { processIds, ...input } = changes(req, categorySchema.omit({ code: true }).partial());
@@ -167,7 +167,7 @@ export function planningMasterRoutes(deps: Deps) {
     });
     res.json(ok(row));
   });
-  r.put("/machine-categories/:id/status", MANAGE_MACHINE, async (req, res) => {
+  r.put("/machine-categories/:id/status", requirePermission("core.machinecategory.status"), async (req, res) => {
     const { id } = params(req, idParam);
     const { status } = body(req, statusSchema);
     res.json(ok(await setStatus("machine_category", id, status, req)));
@@ -184,7 +184,7 @@ export function planningMasterRoutes(deps: Deps) {
     });
     res.json(ok(users));
   });
-  r.put("/machine-categories/:id/operators", MANAGE_MACHINE, async (req, res) => {
+  r.put("/machine-categories/:id/operators", requirePermission("core.machinecategory.operators"), async (req, res) => {
     const user = requireUser(req);
     const { id } = params(req, idParam);
     const { userIds } = body(req, z.object({ userIds: z.array(z.uuid()).max(500) }));
@@ -246,7 +246,7 @@ export function planningMasterRoutes(deps: Deps) {
       ),
     );
   });
-  r.post("/machines", MANAGE_MACHINE, async (req, res) => {
+  r.post("/machines", requirePermission("core.machine.create"), async (req, res) => {
     const user = requireUser(req);
     const input = body(req, machineSchema);
     repeatRange(input);
@@ -283,7 +283,7 @@ export function planningMasterRoutes(deps: Deps) {
     });
     res.json(ok(row));
   });
-  r.put("/machines/:id/active", MANAGE_MACHINE, async (req, res) => {
+  r.put("/machines/:id/active", requirePermission("core.machine.status"), async (req, res) => {
     const user = requireUser(req);
     const { id } = params(req, idParam);
     const { isActive } = body(req, z.object({ isActive: z.boolean() }));

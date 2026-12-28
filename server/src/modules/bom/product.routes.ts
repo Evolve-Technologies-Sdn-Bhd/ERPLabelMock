@@ -107,7 +107,7 @@ export function productRoutes(deps: Deps) {
   });
 
   /** Active Part Codes not yet the Artwork No. of a finished-good part (Part Master picker). */
-  r.get("/available-father-codes", requireAnyPermission("bom.product.manage", "bom.material.manage"), async (req, res) => {
+  r.get("/available-father-codes", requireAnyPermission("bom.product.create", "bom.material.manage"), async (req, res) => {
     const f = query(req, z.object({ q: z.string().trim().max(60).optional() }));
     const rows = await db.bom.findMany({
       where: { status: "ACTIVE", product: null, ...(f.q ? { OR: [{ fatherCode: { contains: f.q } }, { labelDescription: { contains: f.q } }] } : {}) },
@@ -152,7 +152,7 @@ export function productRoutes(deps: Deps) {
 
   // Create / edit / status of the finished-good part: Part Master (/materials).
 
-  r.post("/:id/cards", requirePermission("bom.product.manage"), async (req, res) => {
+  r.post("/:id/cards", requirePermission("bom.product.create"), async (req, res) => {
     const { id } = params(req, idParam);
     const card = await db.$transaction((tx) => svc.createDraft(tx, actor(req), id));
     res.status(201).json(ok({ id: card.id, revisionNo: card.revisionNo }));
@@ -189,7 +189,7 @@ export function productRoutes(deps: Deps) {
     const result = await db.$transaction((tx) => svc.releaseCard(tx, actor(req), id, cardId, deps.now()));
     res.json(ok(result));
   });
-  r.delete("/:id/cards/:cardId", requirePermission("bom.product.manage"), async (req, res) => {
+  r.delete("/:id/cards/:cardId", requirePermission("bom.product.discard"), async (req, res) => {
     const { id, cardId } = params(req, cardParams);
     await db.$transaction((tx) => svc.discardDraft(tx, actor(req), id, cardId));
     res.json(ok({ discarded: true }));

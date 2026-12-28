@@ -483,7 +483,9 @@ its server tests run in four parts, each with its own MySQL, so they need nothin
   catalog + role templates; `db:seed` grants new keys to template roles once.
   Never let an actor grant permissions they lack (`missingForGrant`).
   **Role setup (2026-12-28, user request):** the editor shows the catalog as it stands: a tab per menu (`module`), a row per page (`area`, its name on screen),
-  tick boxes with a few plain words (`description`), never a key. Every page in the menu has its own View, first in its area; ticking an action ticks it. The **Handheld** tab lists every
+  tick boxes with a few plain words (`description`), never a key. **One tick box = one action** (2026-12-28, user request): Create, Edit, Activate and deactivate, Cancel … are
+  separate keys, one per button on screen; the older key stays for the main action (a list page's `.manage` = Edit). A **new role starts with everything ticked** (`CreateRoleDialog`;
+  the server's default stays none), to untick what it doesn't use; existing roles have "Tick everything". Template roles get the split keys through `withSplit()`. Every page in the menu has its own View, first in its area; ticking an action ticks it. The **Handheld** tab lists every
   handheld task again (`handheld: [group, words]`) with the same key: one rule for both screens. New page or handheld task = add it there. A key split off
   from an older one names it in `from`: `db:seed` gives it to every role that holds the older one. Core masters are `core.<master>.view / .manage` (Product Master is maintained with
   `bom.material.manage`); a list other forms pick from stays readable for them without the page (`VIEW` in `references.routes.ts`).

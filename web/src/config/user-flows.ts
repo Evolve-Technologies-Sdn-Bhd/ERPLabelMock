@@ -81,8 +81,8 @@ const ALL_FLOWS: SystemFlow[] = [
     steps: [
       { id: "roles", title: "Roles & permissions", permission: "system.roles.view", keyIn: ["Role name", "Permissions ticked per module"], result: "Roles decide what each user can see and do." },
       { id: "users", title: "Users", permission: "system.users.view", keyIn: ["Username / employee no.", "Full name", "Role(s)", "Temporary password (changed at first sign-in)"], result: "The user can sign in on desktop or the handheld." },
-      { id: "documents", title: "Letterhead & document templates", permission: "system.documents.manage", keyIn: ["Company name, address, logo", "Per document: page, sections, columns, notes, signatures, footer"], result: "PJO, Job Order, MRS, Master Card and QC reports print with this layout." },
-      { id: "labels", title: "Label templates", permission: "system.documents.manage", keyIn: ["Per type (shipping, machine, Job Order): size, fields and order, barcode, logo, title, bottom line", "One default per type"], result: "Carton, machine and Job Order labels print with this layout." },
+      { id: "documents", title: "Letterhead & document templates", permission: "system.documents.view", keyIn: ["Company name, address, logo", "Per document: page, sections, columns, notes, signatures, footer"], result: "PJO, Job Order, MRS, Master Card and QC reports print with this layout." },
+      { id: "labels", title: "Label templates", permission: "qc.label.template.view", keyIn: ["Per type (shipping, machine, Job Order): size, fields and order, barcode, logo, title, bottom line", "One default per type"], result: "Carton, machine and Job Order labels print with this layout." },
     ],
   },
   {
@@ -100,11 +100,11 @@ const ALL_FLOWS: SystemFlow[] = [
       { id: "suppliers", title: "Suppliers", permission: "core.supplier.view", keyIn: ["Supplier code and name"], result: "IQC lots and parts suggest them." },
       { id: "end-users", title: "End users", permission: "core.enduser.view", keyIn: ["End user name (who uses the customer's product)"], result: "Master Cards suggest them." },
       { id: "warehouses", title: "Warehouses & locations", permission: "core.warehouse.view", keyIn: ["Warehouse and its locations (racks, shelves)"], result: "Die, print tool, ink and roll locations are picked from here. Stock itself stays in the WMS." },
-      { id: "part-categories", title: "Product categories", permission: "core.product.view", keyIn: ["Category code & name", "Kind (decides the spec fields)"], result: "Parts can be classified." },
-      { id: "part-groups", title: "Product groups", permission: "core.product.view", keyIn: ["Group code & name under a category"], result: "Finer grouping, e.g. PP white gloss under Label stock." },
+      { id: "part-categories", title: "Product categories", permission: "core.partcategory.view", keyIn: ["Category code & name", "Kind (decides the spec fields)"], result: "Parts can be classified." },
+      { id: "part-groups", title: "Product groups", permission: "core.partgroup.view", keyIn: ["Group code & name under a category"], result: "Finer grouping, e.g. PP white gloss under Label stock." },
       { id: "parts", title: "Products", permission: "core.product.view", keyIn: ["Type, Material Code, description, unit", "Category / group and its specification", "Shipping & IQC requirement"], result: "Labels and MRS lines pick from these materials." },
       { id: "processes", title: "Processes", permission: "core.process.view", keyIn: ["Process code & name (Printing, Lamination, Die cutting…)", "First article required, uses a die", "Reject warn / approval %, warn % when quantity is not accounted for", "Set-up sheet and process parameters templates"], result: "Steps a route is made of, with the checks each one needs." },
-      { id: "machine-categories", title: "Machine categories", permission: "core.machine.view", keyIn: ["Category code & name", "Processes the category can do"], result: "Machines know which work they cover." },
+      { id: "machine-categories", title: "Machine categories", permission: "core.machinecategory.view", keyIn: ["Category code & name", "Processes the category can do"], result: "Machines know which work they cover." },
       { id: "machines", title: "Machines & speeds", permission: "core.machine.view", keyIn: ["Machine code, name, category", "Speeds button: per process speed, unit, per minute / hour, setup minutes, efficiency %", "Capacity: largest web width, colour stations, repeat range (blank = not checked)"], result: "Auto scheduling can calculate run times; Check In warns when a job does not fit the machine." },
       { id: "shifts", title: "Shifts, breaks & calendar", permission: "core.calendar.view", keyIn: ["Shift code, start, end, working days", "Breaks: name, from, to, machine runs", "Holidays / shutdowns / overtime days"], result: "Working time the schedule plans in; breaks are not downtime." },
       { id: "routines", title: "Routines", permission: "shopfloor.routine.view", keyIn: ["Routine code & name", "Process steps in order"], result: "The Master Card picks its route from here." },
@@ -125,7 +125,7 @@ const ALL_FLOWS: SystemFlow[] = [
     icon: Sparkles,
     keywords: ["product", "artwork", "part code", "component code", "father code", "son code", "bom", "master card", "kad"],
     steps: [
-      { id: "artwork", title: "Part Code", permission: "bom.product.manage", keyIn: ["Choose a Part Code without a Master Card", "None yet: New Part Code (artwork, customer, description, materials, colors, measurement)"], result: "The Part Code the Master Card belongs to." },
+      { id: "artwork", title: "Part Code", permission: "bom.product.create", keyIn: ["Choose a Part Code without a Master Card", "None yet: New Part Code (artwork, customer, description, materials, colors, measurement)"], result: "The Part Code the Master Card belongs to." },
       { id: "sons", title: "Materials", keyIn: ["Material Code from Product Master", "Quantity basis per material"], result: "BOM revision 01." },
       { id: "part", title: "Part details", keyIn: ["Description, unit", "Customer and customer part no."], result: "The label's part code, added to Product Master for you." },
       { id: "card", title: "Master Card", keyIn: ["Header (measurement, customer, end user) and AFRF-CS", "Material spec: Manual QPA and die cut spec", "Process detail: routine, machines, setup time, output, speed"], result: "A draft Master Card; QPA is calculated by the server." },
@@ -161,7 +161,7 @@ const ALL_FLOWS: SystemFlow[] = [
     steps: [
       { id: "request", title: "Request", permission: "sample.manage", keyIn: ["Customer (or internal), sample type", "What the sample is, quantity, required date", "Customer artwork or sample files"], result: "The request waits to be accepted." },
       { id: "accept", title: "Accept", permission: "sample.accept", keyIn: ["Accept or decline, with a reason"], result: "An accepted request can get its label and rounds." },
-      { id: "label", title: "Label & Master Card", permission: "bom.product.manage", keyIn: ["New label: set up Part Code, part and first draft", "Complete the draft Master Card"], result: "A complete draft (or a released card) to make the sample from." },
+      { id: "label", title: "Label & Master Card", permission: "bom.product.create", keyIn: ["New label: set up Part Code, part and first draft", "Complete the draft Master Card"], result: "A complete draft (or a released card) to make the sample from." },
       { id: "round", title: "Make the sample", permission: "sample.manage", keyIn: ["Round: freeze the draft or use a released revision", "Planned colour variants (usually 3)"], result: "A sample PJO, Job Order and MRS; it runs through the normal shop floor and QC." },
       { id: "check", title: "Inside check", permission: "sample.approve", keyIn: ["Internal pass (a reason when fewer were made than planned)", "Evidence files"], result: "Refused while the sample Job Order still runs on a machine." },
       { id: "customer", title: "Send & customer answer", permission: "sample.manage", keyIn: ["Sent date", "Answer by the customer (name) or sales on their behalf", "Approved, or not OK with feedback", "Chosen colour variant"], result: "Approved = golden sample: the request closes and customer approvals are written. Not OK = a new round." },
@@ -179,7 +179,7 @@ const ALL_FLOWS: SystemFlow[] = [
     icon: ClipboardCheck,
     keywords: ["iqc", "incoming", "lot", "roll", "terima", "barang", "supplier", "grn"],
     steps: [
-      { id: "lot", title: "Lot", permission: "qc.iqc.inspect", keyIn: ["Part", "Supplier, delivery order / GRN, purchase order no. (keyed in from Purchase)", "Lot / roll no., quantity"], result: "The lot is on QC hold." },
+      { id: "lot", title: "Lot", permission: "qc.iqc.checkin", keyIn: ["Part", "Supplier, delivery order / GRN, purchase order no. (keyed in from Purchase)", "Lot / roll no., quantity"], result: "The lot is on QC hold." },
       { id: "inspect", title: "Inspect", keyIn: ["Template checks", "Sample size (accept number is frozen)", "Defects with quantity, photos"], result: "PASS or FAIL by the rules." },
       { id: "decide", title: "Decide", keyIn: ["Failed lot: use as is, reject or return to supplier (with reason)"], result: "A passed lot can be issued to production; a held or rejected lot can't. A lot found bad after issue is a notification." },
     ],
@@ -424,7 +424,7 @@ const ALL_FLOWS: SystemFlow[] = [
     steps: [
       { id: "machine", title: "Machine", keyIn: ["Choose the machine"], result: "Its status and any open breakdown." },
       { id: "report", title: "Report", permission: "shopfloor.breakdown.report", keyIn: ["Reason from the Reason Code master (category breakdown)", "What happened", "Latest good / reject when a job is running"], result: "Machine BREAKDOWN; the running session ends." },
-      { id: "maintenance", title: "Start maintenance", permission: "shopfloor.breakdown.release", keyIn: ["Maintenance note"], result: "Machine MAINTENANCE." },
+      { id: "maintenance", title: "Start maintenance", permission: "shopfloor.breakdown.repair", keyIn: ["Maintenance note"], result: "Machine MAINTENANCE." },
       { id: "release", title: "Release", permission: "shopfloor.breakdown.release", keyIn: ["Expected ready time while it is repaired (the schedule plans from then)", "Repair / inspection done", "Safety confirmed"], result: "Machine AVAILABLE; downtime recorded." },
       { id: "reschedule", title: "Reschedule", permission: "planning.schedule.manage", keyIn: ["Plan ahead / frozen window", "Apply the new plan"], result: "Waiting steps move to other machines or later times." },
     ],
@@ -440,8 +440,8 @@ const ALL_FLOWS: SystemFlow[] = [
     keywords: ["maintenance", "penyelenggaraan", "offline", "status"],
     steps: [
       { id: "machine", title: "Machine", keyIn: ["Choose an available machine (not running)"], result: "Its status." },
-      { id: "maintenance", title: "Set to maintenance", permission: "shopfloor.breakdown.release", keyIn: ["Status: Maintenance (or Offline)", "Reason"], result: "No Check In; auto scheduling skips it." },
-      { id: "available", title: "Back to available", permission: "shopfloor.breakdown.release", keyIn: ["Status: Available", "Note", "Safety confirmed"], result: "The machine can run again." },
+      { id: "maintenance", title: "Set to maintenance", permission: "shopfloor.machine.status", keyIn: ["Status: Maintenance (or Offline)", "Reason"], result: "No Check In; auto scheduling skips it." },
+      { id: "available", title: "Back to available", permission: "shopfloor.machine.status", keyIn: ["Status: Available", "Note", "Safety confirmed"], result: "The machine can run again." },
       { id: "reschedule", title: "Reschedule", permission: "planning.schedule.manage", keyIn: ["Plan ahead / frozen window", "Apply the new plan"], result: "The machine is used again in the plan." },
     ],
   },
@@ -486,11 +486,11 @@ const ALL_FLOWS: SystemFlow[] = [
     icon: ClipboardCheck,
     keywords: ["qc", "oqc", "quality", "kualiti", "inspect", "periksa", "rework", "defect", "label"],
     steps: [
-      { id: "check-in", title: "Check In", permission: "qc.oqc.inspect", keyIn: ["Job Order", "Quantity (≤ good output of the last step)", "Template, sample size, remarks"], result: "The lot is on QC hold." },
+      { id: "check-in", title: "Check In", permission: "qc.oqc.checkin", keyIn: ["Job Order", "Quantity (≤ good output of the last step)", "Template, sample size, remarks"], result: "The lot is on QC hold." },
       { id: "results", title: "Results", permission: "qc.oqc.inspect", keyIn: ["Each check: pass / fail or measurement", "Reject quantity, defects, remarks, photos"], result: "PASS or FAIL by the rules. A FAIL puts the Job Order's finished rolls on QC hold." },
       { id: "disposition", title: "Disposition", permission: "qc.oqc.disposition", keyIn: ["Failed lot: use as is, reject or rework", "Use as is: the approved deviation it relies on (optional)", "Reason"], result: "Skipped when the lot passed; rework gets one reinspection. Pass or use as is releases the rolls." },
       { id: "labels", title: "Generate labels", permission: "qc.label.generate", keyIn: ["Label template", "Total quantity, quantity per carton", "Keep in stock or direct delivery"], result: "Carton labels with frozen values; the cartons go to the WMS stock or on a draft delivery order in Sales." },
-      { id: "print", title: "Print", permission: "qc.label.generate", keyIn: ["Print"], result: "Labels printed; reprints need a reason." },
+      { id: "print", title: "Print", permission: "qc.label.print", keyIn: ["Print"], result: "Labels printed; reprints need a reason." },
     ],
   },
   {
@@ -505,7 +505,7 @@ const ALL_FLOWS: SystemFlow[] = [
     steps: [
       { id: "lot", title: "OQC lot", permission: "qc.label.generate", keyIn: ["Lot ready for labels"], result: "Quantity still to label." },
       { id: "generate", title: "Generate", permission: "qc.label.generate", keyIn: ["Label template", "Total quantity, quantity per carton", "Keep in stock or direct delivery"], result: "Labels with frozen values; the cartons go to the WMS stock or on a draft delivery order in Sales." },
-      { id: "print", title: "Print", permission: "qc.label.generate", keyIn: ["Print"], result: "Printed; reprint and void are audited." },
+      { id: "print", title: "Print", permission: "qc.label.print", keyIn: ["Print"], result: "Printed; reprint and void are audited." },
     ],
   },
 
@@ -520,7 +520,7 @@ const ALL_FLOWS: SystemFlow[] = [
     keywords: ["ncr", "capa", "non-conformance", "complaint", "aduan", "root cause", "punca", "action"],
     steps: [
       { id: "raise", title: "Raise", permission: "qc.ncr.manage", keyIn: ["What is wrong, where it was found, severity", "Job Order / inspection, customer", "Photos"], result: "An open NCR. It never releases or rejects a lot." },
-      { id: "cause", title: "Cause", permission: "qc.ncr.manage", keyIn: ["Root cause", "Containment"], result: "The cause is recorded." },
+      { id: "cause", title: "Cause", permission: "qc.ncr.edit", keyIn: ["Root cause", "Containment"], result: "The cause is recorded." },
       { id: "actions", title: "Actions", permission: "qc.ncr.view", keyIn: ["Corrective / preventive actions with owner and due date", "Owner: mark done with a note"], result: "Overdue actions show on the list." },
       { id: "close", title: "Close", permission: "qc.ncr.close", keyIn: ["Close (needs a root cause and every action done)"], result: "Closed and audited." },
     ],

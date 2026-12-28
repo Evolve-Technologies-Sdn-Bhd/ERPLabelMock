@@ -129,7 +129,7 @@ export function ncrRoutes(deps: Deps) {
   });
 
   /** People an action can be given to. */
-  r.get("/owners", MANAGE, async (_req, res) => {
+  r.get("/owners", requirePermission("qc.ncr.action"), async (_req, res) => {
     res.json(ok(await db.user.findMany({ where: { status: "ACTIVE" }, orderBy: { fullName: "asc" }, select: { id: true, fullName: true } })));
   });
   r.get("/:id", VIEW, async (req, res) => res.json(ok(await detail(params(req, idParam).id))));
@@ -157,7 +157,7 @@ export function ncrRoutes(deps: Deps) {
     res.status(201).json(ok(await detail(id)));
   });
 
-  r.patch("/:id", MANAGE, async (req, res) => {
+  r.patch("/:id", requirePermission("qc.ncr.edit"), async (req, res) => {
     const { id } = params(req, idParam);
     const input = changes(req, updateSchema);
     await checkUoms(db, [{ path: "uom", uom: input.uom }], { allowInactive: true });
@@ -171,7 +171,7 @@ export function ncrRoutes(deps: Deps) {
     res.json(ok(await detail(id)));
   });
 
-  r.post("/:id/actions", MANAGE, async (req, res) => {
+  r.post("/:id/actions", requirePermission("qc.ncr.action"), async (req, res) => {
     const user = requireUser(req);
     const { id } = params(req, idParam);
     const input = body(req, z.object({ kind: z.enum(["CORRECTIVE", "PREVENTIVE"]), description: requiredText(1000, "Describe the action"), ownerId: z.uuid({ message: "Choose who does it" }), dueDate: day }));
@@ -195,7 +195,7 @@ export function ncrRoutes(deps: Deps) {
       const n = await lock(tx, id);
       const a = await tx.ncrAction.findFirst({ where: { id: actionId, ncrId: id } });
       if (!a) throw errors.notFound("Action");
-      if (a.ownerId !== user.id && !user.permissions.has("qc.ncr.manage")) throw errors.forbidden("This action was given to someone else.");
+      if (a.ownerId !== user.id && !user.permissions.has("qc.ncr.action.any")) throw errors.forbidden("This action was given to someone else.");
       if (a.completedAt) throw errors.rule("ACTION_DONE", "This action is already done.");
       await tx.ncrAction.update({ where: { id: actionId }, data: { completedAt: deps.now(), completedById: user.id, completionNote: note } });
       await recordAudit(tx, req.ctx, { module: "qc", action: "NCR_ACTION_DONE", entityType: "ncr", entityId: id, recordRef: n.ncrNo, next: { description: a.description }, remarks: note });
@@ -219,7 +219,7 @@ export function ncrRoutes(deps: Deps) {
     });
     res.json(ok(await detail(id)));
   });
-  r.post("/:id/cancel", CLOSE, async (req, res) => {
+  r.post("/:id/cancel", requirePermission("qc.ncr.cancel"), async (req, res) => {
     const user = requireUser(req);
     const { id } = params(req, idParam);
     const { note } = body(req, z.object({ note: requiredText(1000, "Say why it is cancelled") }));

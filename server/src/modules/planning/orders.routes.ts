@@ -444,7 +444,7 @@ export function orderRoutes(deps: Deps) {
     if (!pjo.splitJobs) await estimate();
     res.status(201).json(ok({ id: pjo.id, pjoNo: pjo.pjoNo }));
   });
-  r.patch("/production-job-orders/:id", requirePermission("planning.pjo.create"), async (req, res) => {
+  r.patch("/production-job-orders/:id", requirePermission("planning.pjo.edit"), async (req, res) => {
     const { id } = params(req, idParam);
     const input = changes(req, pjoSchema.partial());
     await checkUoms(db, [{ path: "uom", uom: input.uom }], { allowInactive: true });
@@ -455,7 +455,7 @@ export function orderRoutes(deps: Deps) {
     res.json(ok({ saved: true }));
   });
   /** Planner's machines for a draft order; null = automatic again. */
-  r.put("/production-job-orders/:id/machines", requirePermission("planning.pjo.release"), async (req, res) => {
+  r.put("/production-job-orders/:id/machines", requirePermission("planning.pjo.machine"), async (req, res) => {
     const { id } = params(req, idParam);
     const { machines } = body(req, z.object({ machines: z.array(z.object({ seq: z.number().int().min(1), machineId: z.uuid().nullable() })).min(1).max(30) }));
     await db.$transaction((tx) => assignMachines(tx, actor(req), id, machines));
@@ -500,7 +500,7 @@ export function orderRoutes(deps: Deps) {
     if (!pjo.splitJobs) await estimate(id);
     res.json(ok({ status: pjo.status }));
   });
-  r.post("/production-job-orders/:id/cancel", requirePermission("planning.pjo.release"), async (req, res) => {
+  r.post("/production-job-orders/:id/cancel", requirePermission("planning.pjo.cancel"), async (req, res) => {
     const { id } = params(req, idParam);
     const { reason } = body(req, reasonSchema);
     const r = await db.$transaction((tx) => svc.cancelPjo(tx, actor(req), id, reason, deps.now()), SHOPFLOOR_TX);
@@ -704,7 +704,7 @@ export function orderRoutes(deps: Deps) {
     const wo = await db.$transaction((tx) => svc.createWorkOrder(tx, actor(req), input, deps.now()));
     res.status(201).json(ok({ id: wo.id, woNo: wo.woNo }));
   });
-  r.patch("/work-orders/:id", requirePermission("planning.jo.create"), async (req, res) => {
+  r.patch("/work-orders/:id", requirePermission("planning.jo.edit"), async (req, res) => {
     const { id } = params(req, idParam);
     const input = changes(req, woSchema.omit({ pjoId: true }).partial());
     await db.$transaction((tx) => svc.updateWorkOrder(tx, actor(req), id, input));
@@ -715,14 +715,14 @@ export function orderRoutes(deps: Deps) {
     await db.$transaction((tx) => svc.releaseWorkOrder(tx, actor(req), id, deps.now()));
     res.json(ok({ status: "RELEASED" }));
   });
-  r.put("/work-orders/:id/priority", requirePermission("planning.jo.release"), async (req, res) => {
+  r.put("/work-orders/:id/priority", requirePermission("planning.jo.priority"), async (req, res) => {
     const { id } = params(req, idParam);
     const input = body(req, z.object({ priority, reason: z.string().trim().min(3, "Enter the reason").max(500) }));
     const wo = await db.$transaction((tx) => svc.setWorkOrderPriority(tx, actor(req), id, input.priority, input.reason));
     res.json(ok({ priority: wo.priority }));
   });
   /** Reason Code master entries offered when putting a Job Order on hold. */
-  r.get("/hold-reasons", requirePermission("planning.jo.release"), async (_req, res) => {
+  r.get("/hold-reasons", requirePermission("planning.jo.hold"), async (_req, res) => {
     res.json(ok(await activeReasons(db, "HOLD")));
   });
   r.post("/work-orders/:id/early-start", requirePermission("shopfloor.start.early"), async (req, res) => {
@@ -737,14 +737,14 @@ export function orderRoutes(deps: Deps) {
     const wo = await db.$transaction((tx) => svc.holdWorkOrder(tx, actor(req), id, true, reason, deps.now(), reasonCodeId));
     res.json(ok({ status: wo.status }));
   });
-  r.post("/work-orders/:id/unhold", requirePermission("planning.jo.hold"), async (req, res) => {
+  r.post("/work-orders/:id/unhold", requirePermission("planning.jo.unhold"), async (req, res) => {
     const { id } = params(req, idParam);
     const { reason } = body(req, reasonSchema);
     const wo = await db.$transaction((tx) => svc.holdWorkOrder(tx, actor(req), id, false, reason, deps.now()));
     await autoSchedule(deps, req);
     res.json(ok({ status: wo.status }));
   });
-  r.post("/work-orders/:id/cancel", requirePermission("planning.jo.release"), async (req, res) => {
+  r.post("/work-orders/:id/cancel", requirePermission("planning.jo.cancel"), async (req, res) => {
     const { id } = params(req, idParam);
     const { reason } = body(req, reasonSchema);
     const r = await db.$transaction((tx) => svc.cancelWorkOrder(tx, actor(req), id, reason, deps.now()), SHOPFLOOR_TX);
@@ -757,7 +757,7 @@ export function orderRoutes(deps: Deps) {
     await db.$transaction((tx) => svc.completeWorkOrder(tx, actor(req), id, note, deps.now()));
     res.json(ok({ status: "COMPLETED" }));
   });
-  r.put("/work-order-processes/:id/authorization", requirePermission("shopfloor.process.authorize"), async (req, res) => {
+  r.put("/work-order-processes/:id/authorization", requireAnyPermission("shopfloor.process.authorize", "shopfloor.process.split", "shopfloor.process.extra"), async (req, res) => {
     const { id } = params(req, idParam);
     const input = body(
       req,

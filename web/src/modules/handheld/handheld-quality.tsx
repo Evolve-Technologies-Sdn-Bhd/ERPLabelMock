@@ -56,7 +56,7 @@ export function HandheldIqc() {
   const insp = steps.params.get("insp");
   const doing = steps.params.get("do");
   if (insp) return <LotScreen key={insp} type="IQC" inspId={insp} />;
-  if (can("qc.iqc.inspect")) {
+  if (can("qc.iqc.checkin")) {
     // The part is kept in memory only: after a reload it is scanned again.
     if (doing === "lot" && part) return <ReceiveLot part={part} onCancel={() => steps.back("do")} onCheckedIn={(id) => (allowLeave(), steps.open({ do: null, insp: id }, true))} />;
     if (doing) return <PartFinder onPick={(p) => (setPart(p), steps.open({ do: "lot" }))} onBack={() => steps.back("do")} />;
@@ -69,7 +69,7 @@ export function HandheldOqc() {
   const steps = useSteps();
   const insp = steps.params.get("insp");
   if (insp) return <LotScreen key={insp} type="OQC" inspId={insp} />;
-  if (steps.params.get("do") && can("qc.oqc.inspect")) return <OfferJobOrder />;
+  if (steps.params.get("do") && can("qc.oqc.checkin")) return <OfferJobOrder />;
   return <Waiting type="OQC" />;
 }
 
@@ -106,7 +106,7 @@ function Waiting({ type }: { type: QcType }) {
   return (
     <div className="space-y-5">
       <ScreenTitle icon={t.icon} title={t.title} onBack={() => navigate(listPath)} />
-      {can(`qc.${type.toLowerCase()}.inspect`) && (
+      {can(`qc.${type.toLowerCase()}.checkin`) && (
         <Button size="xl" variant="primary" className="w-full" icon={<Plus className="size-6" />} onClick={() => steps.open({ do: "new" })}>
           {t.add}
         </Button>

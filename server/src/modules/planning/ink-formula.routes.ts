@@ -62,7 +62,7 @@ export function inkFormulaRoutes(deps: Deps) {
     res.json(ok({ qty: q(D(qty)), lines: f.lines.map((l, i) => ({ material: l.material, sharePct: q(l.sharePct), qty: q(amounts[i]!) })) }));
   });
 
-  r.post("/", MANAGE, async (req, res) => {
+  r.post("/", requirePermission("planning.ink.formula.create"), async (req, res) => {
     const user = requireUser(req);
     const input = body(req, z.object({ code: code(40, "formula code"), ...shape }));
     const id = await db.$transaction(async (tx) => {
@@ -74,7 +74,7 @@ export function inkFormulaRoutes(deps: Deps) {
     });
     res.status(201).json(ok(view(await find(db, id))));
   });
-  r.put("/:id", MANAGE, async (req, res) => {
+  r.put("/:id", requirePermission("planning.ink.formula.edit"), async (req, res) => {
     const user = requireUser(req);
     const { id } = params(req, idParam);
     const input = body(req, z.object(shape));
@@ -88,7 +88,7 @@ export function inkFormulaRoutes(deps: Deps) {
     });
     res.json(ok(view(await find(db, id))));
   });
-  r.put("/:id/status", MANAGE, async (req, res) => {
+  r.put("/:id/status", requirePermission("planning.ink.formula.status"), async (req, res) => {
     const user = requireUser(req);
     const { id } = params(req, idParam);
     const { status } = body(req, statusSchema);

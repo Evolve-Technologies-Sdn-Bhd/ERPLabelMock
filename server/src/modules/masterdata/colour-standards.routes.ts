@@ -201,7 +201,7 @@ export function colourStandardRoutes(deps: Deps) {
     );
   });
 
-  r.post("/", MANAGE, async (req, res) => {
+  r.post("/", requirePermission("qc.colour.create"), async (req, res) => {
     const user = requireUser(req);
     const { code: newCode, name, reference, customerName, remarks, ...target } = body(req, createSchema);
     const row = await db.$transaction(async (tx) => {
@@ -232,7 +232,7 @@ export function colourStandardRoutes(deps: Deps) {
     res.json(ok(headView(row)));
   });
 
-  r.post("/:id/revisions", MANAGE, async (req, res) => {
+  r.post("/:id/revisions", requirePermission("qc.colour.revise"), async (req, res) => {
     const user = requireUser(req);
     const { id } = params(req, idParam);
     const { expectedRevision, changeNote, ...target } = body(req, revisionSchema);
@@ -253,7 +253,7 @@ export function colourStandardRoutes(deps: Deps) {
     res.status(201).json(ok(headView(row)));
   });
 
-  r.put("/:id/status", MANAGE, async (req, res) => {
+  r.put("/:id/status", requirePermission("qc.colour.status"), async (req, res) => {
     const user = requireUser(req);
     const { id } = params(req, idParam);
     const { status, reason } = body(req, statusSchema.extend({ reason: text(255) }));

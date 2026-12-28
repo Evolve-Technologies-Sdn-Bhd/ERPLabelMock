@@ -22,7 +22,7 @@ export function bomFileRoutes(deps: Deps) {
   const r = Router();
   const { db, files, config } = deps;
 
-  r.post("/", requireAnyPermission("bom.create", "bom.artwork.upload", "bom.material.manage", "sample.manage", "qc.iqc.inspect", "qc.oqc.inspect", "qc.ipqc.inspect", "qc.ncr.manage"), async (req, res) => {
+  r.post("/", requireAnyPermission("bom.create", "bom.artwork.upload", "bom.material.create", "bom.material.manage", "sample.manage", "qc.iqc.inspect", "qc.oqc.inspect", "qc.ipqc.inspect", "qc.ncr.manage", "qc.ncr.edit"), async (req, res) => {
     const user = requireUser(req);
     const rawName = req.header("x-file-name");
     let fileName = "";

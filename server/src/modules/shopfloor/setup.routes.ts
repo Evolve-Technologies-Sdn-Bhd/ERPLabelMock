@@ -88,7 +88,7 @@ export function setupRoutes(deps: Deps) {
       res.json(ok({ kind, template: t && t.status === "ACTIVE" ? { id: t.id, name: t.name, items: withCardTargets(t.items as unknown as TemplateItem[], await jobCardSpec(db, s.workOrderId)) } : null, last: last ? view(last, names) : null, before: before ? view(before, names) : null }));
     });
 
-    r.post(`/sessions/:id/${k.path}`, requirePermission("shopfloor.output.record"), async (req, res) => {
+    r.post(`/sessions/:id/${k.path}`, requirePermission(kind === "SETUP" ? "shopfloor.setup.record" : "shopfloor.parameters.record"), async (req, res) => {
       const a = actor(req);
       const { id } = params(req, idParam);
       const input = body(req, z.object({ results: answersSchema, remarks: text(500), clientTxnId: z.string().trim().min(8, "Missing transaction id").max(64) }));

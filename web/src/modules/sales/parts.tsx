@@ -29,7 +29,7 @@ const PAGE: Record<string, { path: string; permission: string }> = {
   qc_inspection: { path: "/qc/oqc-check-in-out", permission: "qc.oqc.view" },
   sales_order: { path: "/sales/order", permission: "sales.order.view" },
   delivery_order: { path: "/sales/delivery-order", permission: "sales.delivery.view" },
-  purchase_request: { path: "/wms/purchase-request", permission: "wms.view" },
+  purchase_request: { path: "/wms/purchase-request", permission: "wms.pr.view" },
 };
 
 /** What went from one module to the other, newest first. `selfId` = the record on the page: the other side of the entry is shown. */

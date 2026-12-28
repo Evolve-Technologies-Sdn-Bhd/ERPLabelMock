@@ -10,8 +10,8 @@ import { nextNumber } from "../../lib/numbering";
 import type { DbOrTx, Tx } from "../../lib/prisma";
 import { D, isQtyInput, q, ZERO } from "../../lib/qty";
 import { userNames } from "../../lib/users";
-import { requirePermission } from "../../middleware/auth";
-import { requireUser } from "../../middleware/context";
+import { requireAnyPermission, requirePermission } from "../../middleware/auth";
+import { hasPermission, requireUser } from "../../middleware/context";
 import { recordAudit } from "../audit/audit.service";
 import { text } from "../masterdata/fields";
 import { checkLocationRef, checkUoms } from "../masterdata/references.routes";
@@ -157,7 +157,7 @@ export function inkRoutes(deps: Deps) {
     res.status(result.replayed ? 200 : 201).json(ok(result));
   });
 
-  r.post("/batches/:id/readings", MANAGE, async (req, res) => {
+  r.post("/batches/:id/readings", requirePermission("planning.ink.reading"), async (req, res) => {
     const a = actor(req);
     const { id } = params(req, idParam);
     const reading = body(req, readingSchema.omit({ standardId: true }));
@@ -173,10 +173,13 @@ export function inkRoutes(deps: Deps) {
     res.status(201).json(ok(result));
   });
 
-  r.post("/batches/:id/transactions", MANAGE, async (req, res) => {
+  /** Each kind has its own permission. */
+  const MOVE = { ISSUE: "planning.ink.issue", RETURN: "planning.ink.return", SCRAP: "planning.ink.scrap" } as const;
+  r.post("/batches/:id/transactions", requireAnyPermission(...Object.values(MOVE)), async (req, res) => {
     const a = actor(req);
     const { id } = params(req, idParam);
     const input = body(req, z.object({ type: z.enum(["ISSUE", "RETURN", "SCRAP"]), qty: positive, workOrderId: z.preprocess((v) => (v === "" || v === undefined ? null : v), z.uuid().nullable()), remarks: text(500), clientTxnId: txnId }));
+    if (!hasPermission(a.user, MOVE[input.type])) throw errors.forbidden();
     const result = await idempotent(db, a, input.clientTxnId, "INK_TRANSACTION", async (tx) => {
       const b = await lock(tx, id);
       const qty = D(input.qty);

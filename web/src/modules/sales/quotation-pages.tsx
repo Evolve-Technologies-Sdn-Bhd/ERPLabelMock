@@ -133,7 +133,7 @@ export function QuotationDetailPage() {
   const [reason, setReason] = useState("");
   const revise = useMutation({
     mutationFn: () => api.post<{ id: string }>(`/sales/quotations/${id}/revise`),
-    onSuccess: (r) => navigate(`${LIST}/${r.id}/edit`),
+    onSuccess: (r) => navigate(`${LIST}/${r.id}${can("sales.quotation.edit") ? "/edit" : ""}`),
     onError: (e) => toast.error(e),
     onSettled: () => qc.invalidateQueries({ queryKey: ["sales"] }),
   });
@@ -153,7 +153,6 @@ export function QuotationDetailPage() {
   if (quotation.isPending) return <LoadingState />;
   if (quotation.error) return <ErrorState error={quotation.error} onRetry={() => void quotation.refetch()} />;
   const x = quotation.data;
-  const manage = can("sales.quotation.manage");
   const close = () => setDialog(null);
   return (
     <>
@@ -162,16 +161,14 @@ export function QuotationDetailPage() {
         description={x.customerName}
         crumbs={[{ label: "Sales" }, { label: "Quotation", to: LIST }, { label: quotationRef(x) }]}
         actions={
-          manage && (
-            <>
-              {(x.status === "DRAFT" || x.status === "ISSUED") && <Button onClick={() => setDialog("cancel")}>Cancel quotation</Button>}
-              {x.status === "ISSUED" && <Button loading={revise.isPending} onClick={() => revise.mutate()}>New revision</Button>}
-              {x.status === "DRAFT" && <Button onClick={() => navigate(`${LIST}/${x.id}/edit`)}>Edit</Button>}
-              {x.status === "DRAFT" && <Button variant="primary" onClick={() => setDialog("issue")}>Issue</Button>}
+          <>
+              {can("sales.quotation.cancel") && (x.status === "DRAFT" || x.status === "ISSUED") && <Button onClick={() => setDialog("cancel")}>Cancel quotation</Button>}
+              {can("sales.quotation.revise") && x.status === "ISSUED" && <Button loading={revise.isPending} onClick={() => revise.mutate()}>New revision</Button>}
+              {can("sales.quotation.edit") && x.status === "DRAFT" && <Button onClick={() => navigate(`${LIST}/${x.id}/edit`)}>Edit</Button>}
+              {can("sales.quotation.issue") && x.status === "DRAFT" && <Button variant="primary" onClick={() => setDialog("issue")}>Issue</Button>}
               {x.status === "ISSUED" && can("sales.order.manage") && <Button onClick={() => navigate(`/sales/order/new?customerId=${x.customerId}`)}>New sales order</Button>}
-              {x.status === "ISSUED" && <Button variant="primary" icon={<Send className="size-4" />} loading={transfer.isPending} onClick={() => transfer.mutate()}>Transfer to Master Card</Button>}
-            </>
-          )
+              {can("sales.quotation.transfer") && x.status === "ISSUED" && <Button variant="primary" icon={<Send className="size-4" />} loading={transfer.isPending} onClick={() => transfer.mutate()}>Transfer to Master Card</Button>}
+          </>
         }
       />
       <DemoNote>{x.status === "ISSUED" ? "Transfer to Master Card makes the draft Master Card and opens it. Prices stay here." : "This window stands in for the Sales module."}</DemoNote>

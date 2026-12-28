@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Prisma } from "../../generated/prisma/client";
 import type { Deps } from "../../deps";
 import { passwordProblems } from "../../lib/crypto";
+import { by, columnFilters } from "../../lib/column-filter";
 import { errors } from "../../lib/errors";
 import { body, idParam, listQuery, ok, pageMeta, params, query } from "../../lib/http";
 import type { Tx } from "../../lib/prisma";
@@ -108,15 +109,25 @@ export function userRoutes(deps: Deps) {
     if (issues.length) throw errors.validation(issues);
   }
 
+  /** Separate filters of the list (web: config/list-filters.ts). */
+  const columns = columnFilters<Prisma.UserWhereInput>(db, {
+    name: by.text((c) => ({ fullName: c })),
+    username: by.text((c) => ({ username: c })),
+    employeeNo: by.text((c) => ({ employeeNo: c })),
+    lastLogin: by.moment((r) => ({ lastLoginAt: r })),
+    locked: by.yesNo((yes) => (yes ? { lockedUntil: { gt: deps.now() } } : { OR: [{ lockedUntil: null }, { lockedUntil: { lte: deps.now() } }] })),
+    mustChange: by.yesNo((yes) => ({ mustChangePassword: yes })),
+  });
   r.get("/", requirePermission("system.users.view"), async (req, res) => {
     const q = query(req, listSchema);
-    const where: Prisma.UserWhereInput = {
+    const base: Prisma.UserWhereInput = {
       ...(q.status ? { status: q.status } : {}),
       ...(q.roleId ? { roles: { some: { roleId: q.roleId } } } : {}),
       ...(q.q
         ? { OR: [{ username: { contains: q.q } }, { fullName: { contains: q.q } }, { email: { contains: q.q } }, { employeeNo: { contains: q.q } }] }
         : {}),
     };
+    const where: Prisma.UserWhereInput = { AND: [base, ...(await columns(req))] };
     const [total, rows] = await Promise.all([
       db.user.count({ where }),
       db.user.findMany({

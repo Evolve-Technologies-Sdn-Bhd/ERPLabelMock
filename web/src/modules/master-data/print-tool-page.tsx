@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { DataTable, PageHeader, SearchInput, type Column } from "@/components/common";
+import { useColumnFilters } from "@/components/list-filters";
 import { ColourField, FormDialog, JobOrderField, LookupField, useUrlFilters, type Picked } from "@/components/forms";
 import { StatusBadge } from "@/components/status";
 import { Badge, Button, Card, Field, Input, Select, Textarea, type Tone } from "@/components/ui";
@@ -59,7 +60,8 @@ export function PrintToolPage() {
   const { can } = useAuth();
   const manage = can("planning.master.manage");
   const { get, set, page } = useUrlFilters();
-  const p = { page, q: get("q"), type: get("type"), status: get("status") };
+  const filters = useColumnFilters("printTools");
+  const p = { page, q: get("q"), type: get("type"), status: get("status"), ...filters.query };
   const list = useQuery({ queryKey: ["print-tools", p], queryFn: () => api.list<PrintTool>(`/print-tools${qs(p)}`), placeholderData: (prev) => prev });
   const [dialog, setDialog] = useState<{ kind: "edit" | "verify" | "status" | "use"; tool: PrintTool } | { kind: "new" } | null>(null);
   const columns: Column<PrintTool>[] = [
@@ -148,6 +150,7 @@ export function PrintToolPage() {
         pageCount={list.data?.meta.pageCount}
         total={list.data?.meta.total}
         onPage={(n) => set({ page: String(n) })}
+        filters={filters}
         onRowClick={manage ? (tool) => setDialog({ kind: "edit", tool }) : undefined}
         toolbar={
           <>

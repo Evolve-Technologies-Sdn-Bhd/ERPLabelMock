@@ -4,6 +4,7 @@ import { Plus } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router";
 import { DataTable, ErrorState, LoadingState, PageHeader, Paged, SearchInput, Tabs, type Column } from "@/components/common";
+import { useColumnFilters } from "@/components/list-filters";
 import { StatusBadge } from "@/components/status";
 import { Badge, Button, Card, Dialog, Field, Input, Select, Textarea } from "@/components/ui";
 import { api, qs } from "@/lib/api";
@@ -459,7 +460,8 @@ export function MrsListPage() {
   const { can } = useAuth();
   const navigate = useNavigate();
   const { page, q, status, activeJob, set } = useListParams();
-  const list = useMrsList({ page, q, status, activeJob: activeJob || undefined });
+  const filters = useColumnFilters("requisitions");
+  const list = useMrsList({ page, q, status, activeJob: activeJob || undefined, ...filters.query });
   const [creating, setCreating] = useState(false);
   const columns: Column<MrsRow>[] = [
     { key: "no", header: "MRS", cell: (m) => <span className="font-medium whitespace-nowrap">{m.mrsNo}</span> },
@@ -499,6 +501,7 @@ export function MrsListPage() {
         pageCount={list.data?.meta.pageCount}
         total={list.data?.meta.total}
         onPage={(p) => set({ page: String(p) })}
+        filters={filters}
         onRowClick={(m) => navigate(`/planning/material-requisition-sheet/${m.id}`)}
         toolbar={
           <>
@@ -578,7 +581,14 @@ export function MrsDetailPage() {
       </div>
       {m.status === "CLOSED" && <p className="mb-4 rounded-md edge bg-info-soft p-3 text-sm text-info">Closed {formatDateTime(m.closedAt)} when the production order was completed. No more material can move on it.</p>}
       <Card title="Materials" className="mb-4">
-        <Paged rows={m.lines}>
+        <Paged
+          rows={m.lines}
+          filters={[
+            { key: "material", label: "Material", text: (l) => `${l.materialCode} ${l.materialDescription}` },
+            { key: "requested", label: "Requested", text: (l) => formatQty(l.requested) },
+            { key: "uom", label: "Unit", text: (l) => l.uom },
+          ]}
+        >
         {(shown) => (
         <>
         <ul className="-my-2 divide-y divide-line sm:hidden">
@@ -706,7 +716,19 @@ export function MrsDetailPage() {
 
 function MovementTable({ rows: all, showType }: { rows: MovementRow[]; showType?: boolean }) {
   return (
-    <Paged rows={all}>
+    <Paged
+      rows={all}
+      filters={[
+        { key: "no", label: "No.", text: (t) => t.txnNo },
+        ...(showType ? [{ key: "type", label: "Type", text: (t: MovementRow) => MOVEMENT_LABEL[t.type] }] : []),
+        { key: "material", label: "Material", text: (t) => t.materialCode ?? "" },
+        { key: "qty", label: "Qty", text: (t) => `${formatQty(t.qty)} ${t.uom}` },
+        { key: "lot", label: "Lot / roll", text: (t) => t.lotRef ?? "" },
+        { key: "reason", label: "Reason", text: (t) => [t.reason, t.machine, t.process, t.remarks].filter(Boolean).join(" ") },
+        { key: "by", label: "By", text: (t) => t.by ?? "" },
+        { key: "at", label: "When", text: (t) => formatDateTime(t.at) },
+      ]}
+    >
     {(rows) => (
     <>
     <ul className="-my-2 divide-y divide-line sm:hidden">
@@ -853,7 +875,8 @@ export function MaterialMovementPage() {
   const raw = params.get("type");
   const all = raw === "ALL" || params.get("view") === "all";
   const type = (allowed.find((t) => t.type === raw) ?? allowed[0] ?? REGISTER_TABS[1]!).type;
-  const list = useMovements({ page, type: all ? undefined : type, q, from: from || undefined, to: to || undefined });
+  const filters = useColumnFilters("movements");
+  const list = useMovements({ page, type: all ? undefined : type, q, from: from || undefined, to: to || undefined, ...filters.query });
   const [recording, setRecording] = useState(false);
   const category = REASON_OF[type];
   const tabs = [...allowed.map((t) => ({ id: t.type as string, label: t.label })), { id: "ALL", label: "All movements" }];
@@ -925,6 +948,7 @@ export function MaterialMovementPage() {
           pageCount={list.data?.meta.pageCount}
           total={list.data?.meta.total}
           onPage={(p) => set({ page: String(p) })}
+          filters={filters}
           toolbar={
             <>
               <SearchInput value={q} onChange={(v) => set({ q: v })} placeholder="No., MRS, material, lot" />

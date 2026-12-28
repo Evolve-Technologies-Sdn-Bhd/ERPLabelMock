@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Deps } from "../../deps";
 import type { Prisma } from "../../generated/prisma/client";
 import { DAY_KEY, addDays, dateColumn, dateColumnKey, dayKey } from "../../lib/day";
+import { by, columnFilters } from "../../lib/column-filter";
 import { errors } from "../../lib/errors";
 import { body, idParam, ok, pageMeta, params, query } from "../../lib/http";
 import type { Db } from "../../lib/prisma";
@@ -146,9 +147,20 @@ export function handoverRoutes(deps: Deps) {
   const VIEW = requirePermission("shopfloor.handover.view");
   const RECORD = requirePermission("shopfloor.handover.record");
 
+  /** Separate filters of the list (web: config/list-filters.ts). */
+  const columns = columnFilters<Prisma.ShiftHandoverWhereInput>(db, {
+    day: by.day((r) => ({ day: r })),
+    shift: by.text((c) => ({ shift: { name: c } })),
+    area: by.text((c) => ({ area: c })),
+    notes: by.text((c) => ({ notes: c })),
+    givenBy: by.person((ids) => ({ givenById: ids })),
+    received: by.moment((r) => ({ receivedAt: r })),
+    receivedBy: by.person((ids) => ({ receivedById: ids })),
+  });
   r.get("/", VIEW, async (req, res) => {
     const f = query(req, z.object({ page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(200).default(25), open: z.enum(["1"]).optional(), q: z.string().trim().max(60).optional() }));
-    const where: Prisma.ShiftHandoverWhereInput = { ...(f.open ? { receivedAt: null } : {}), ...(f.q ? { OR: [{ notes: { contains: f.q } }, { area: { contains: f.q } }] } : {}) };
+    const base: Prisma.ShiftHandoverWhereInput = { ...(f.open ? { receivedAt: null } : {}), ...(f.q ? { OR: [{ notes: { contains: f.q } }, { area: { contains: f.q } }] } : {}) };
+    const where: Prisma.ShiftHandoverWhereInput = { AND: [base, ...(await columns(req))] };
     const [total, rows] = await Promise.all([db.shiftHandover.count({ where }), db.shiftHandover.findMany({ where, orderBy: [{ givenAt: "desc" }, { id: "desc" }], skip: (f.page - 1) * f.pageSize, take: f.pageSize, include: { shift: { select: { id: true, code: true, name: true } } } })]);
     const names = await userNames(db, rows.flatMap((h) => [h.givenById, h.receivedById]));
     const me = requireUser(req).id;

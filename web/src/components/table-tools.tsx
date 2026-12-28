@@ -1,4 +1,5 @@
 import { Children, Fragment, isValidElement, type ReactElement, type ReactNode } from "react";
+import { StatusBadge, statusLabel, type StatusKind } from "./status";
 import { Checkbox, Input, Select } from "./ui";
 
 /* Helpers of DataTable (common.tsx): what its toolbar holds, the text of a cell, the download. */
@@ -7,10 +8,10 @@ type El = ReactElement<Record<string, unknown>>;
 const isEl = (n: unknown): n is El => isValidElement(n);
 const kids = (n: ReactNode): ReactNode[] => Children.toArray(n).flatMap((c) => (isEl(c) && c.type === Fragment ? kids(c.props.children as ReactNode) : [c]));
 
-/** One labelled filter of a list, always behind the Filter button. `active`: it narrows the list now. */
-export function Filter({ label, children }: { label: string; active: boolean; children: ReactNode }) {
+/** One labelled filter of a list, always behind the Filter button. `active`: it narrows the list now. `wide`: more than one field. */
+export function Filter({ label, wide, children }: { label: string; active: boolean; wide?: boolean; children: ReactNode }) {
   return (
-    <div className="w-full min-w-0 space-y-1 sm:w-44">
+    <div className={wide ? "w-full min-w-0 space-y-1 sm:w-auto" : "w-full min-w-0 space-y-1 sm:w-44 [&>*]:!w-full"}>
       <span className="block text-xs font-medium text-muted">{label}</span>
       {children}
     </div>
@@ -24,6 +25,8 @@ const isOptional = (el: El) => {
 };
 const fieldsOf = (n: ReactNode): El[] =>
   kids(n).flatMap((c) => (!isEl(c) ? [] : c.type === Input || c.type === Checkbox || (c.type === Select && isOptional(c)) ? [c] : c.type === "div" ? fieldsOf(c.props.children as ReactNode) : []));
+/** What a filter of the toolbar is about, from the name of its fields. */
+const nameOf = (fields: El[]) => fields.filter((f) => f.type !== Checkbox).flatMap((f) => (typeof f.props["aria-label"] === "string" ? [f.props["aria-label"]] : [])).join(" – ");
 const isSet = (el: El) => (el.type === Checkbox ? !!el.props.checked : !!el.props.value);
 
 /** Splits a list's toolbar: search and choices stay, filters go behind the Filter button, buttons to the right. */
@@ -31,6 +34,7 @@ export function splitToolbar(toolbar: ReactNode) {
   const main: ReactNode[] = [];
   const filters: ReactNode[] = [];
   const actions: ReactNode[] = [];
+  const names: string[] = [];
   let right = false;
   let active = 0;
   for (const c of kids(toolbar)) {
@@ -45,11 +49,14 @@ export function splitToolbar(toolbar: ReactNode) {
     }
     const fields = right ? [] : fieldsOf(c);
     if (fields.length) {
-      filters.push(c);
-      active += fields.filter(isSet).length;
+      const label = nameOf(fields);
+      names.push(label);
+      const set = fields.filter(isSet).length;
+      filters.push(label ? <Filter key={`toolbar-${label}`} label={label} active={set > 0} wide={fields.length > 1}>{c}</Filter> : c);
+      active += set;
     } else (right ? actions : main).push(c);
   }
-  return { main, filters, actions, active };
+  return { main, filters, actions, active, names };
 }
 
 /** The words of a cell without drawing it, to sort and group the rows by. */
@@ -57,14 +64,15 @@ export function nodeText(n: ReactNode): string {
   if (typeof n === "string" || typeof n === "number") return String(n);
   if (Array.isArray(n)) return n.map(nodeText).join("");
   if (!isEl(n)) return "";
+  if (n.type === StatusBadge) return statusLabel(n.props.kind as StatusKind, String(n.props.value));
   const inner = nodeText(n.props.children as ReactNode);
   if (inner) return inner + (typeof n.type === "string" && n.type !== "span" ? " " : "");
   const v = n.props.value ?? n.props.label ?? n.props.name;
   return typeof v === "string" || typeof v === "number" ? String(v) : "";
 }
 
-const NUMBER = /^-?\d+(\.\d+)?(?=$|\s|%)/;
-const DATE = /^\d{1,2} [A-Za-z]{3} \d{4}/;
+export const NUMBER = /^-?\d+(\.\d+)?(?=$|\s|%)/;
+export const DATE = /^\d{1,2} [A-Za-z]{3} \d{4}/;
 /** Numbers and dates by value, words by letter; blanks last. */
 export function compareText(a: string, b: string, dir: 1 | -1): number {
   const [x, y] = [a.trim(), b.trim()];

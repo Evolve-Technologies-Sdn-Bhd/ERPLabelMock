@@ -1,4 +1,5 @@
 import { withParams } from "@/components/forms";
+import { useColumnFilters } from "@/components/list-filters";
 import { PrintDocumentButton } from "@/modules/documents/print-dialog";
 import { Barcode as BarcodeIcon, Pencil, Plus } from "lucide-react";
 import { Fragment, useCallback, useState, type ReactNode } from "react";
@@ -64,7 +65,8 @@ export function PjoListPage() {
   const navigate = useNavigate();
   const { page, q, status, stage: rawStage, set } = useListParams();
   const stage = (PJO_STAGES.some((s) => s.id === rawStage) ? rawStage : "planned") as PjoStage;
-  const list = usePjos({ page, q, status, stage });
+  const filters = useColumnFilters("pjos");
+  const list = usePjos({ page, q, status, stage, ...filters.query });
   const counts = list.data?.meta.stages;
   const columns: Column<PjoRow>[] = [
     { key: "art", header: "Artwork", cell: (p) => <ArtworkThumb file={p.artworkFile} className="size-12" /> },
@@ -123,6 +125,7 @@ export function PjoListPage() {
         pageCount={list.data?.meta.pageCount}
         total={list.data?.meta.total}
         onPage={(p) => set({ page: String(p) })}
+        filters={filters}
         onRowClick={(p) => navigate(`/planning/production-job-order/${p.id}`)}
         toolbar={
           <>
@@ -345,7 +348,8 @@ export function JobOrderListPage() {
 function JobOrderList() {
   const navigate = useNavigate();
   const { page, q, status, due, completedFrom, set } = useListParams();
-  const list = useWorkOrders({ page, q, status, due: due || undefined, completedFrom: completedFrom || undefined });
+  const filters = useColumnFilters("workOrders");
+  const list = useWorkOrders({ page, q, status, due: due || undefined, completedFrom: completedFrom || undefined, ...filters.query });
   const columns: Column<WoRow>[] = [
     { key: "art", header: "Artwork", cell: (w) => <ArtworkThumb file={w.artworkFile} className="size-12" /> },
     {
@@ -404,6 +408,7 @@ function JobOrderList() {
         pageCount={list.data?.meta.pageCount}
         total={list.data?.meta.total}
         onPage={(p) => set({ page: String(p) })}
+        filters={filters}
         onRowClick={(w) => navigate(`/planning/job-order/${w.id}`)}
         toolbar={
           <>
@@ -781,7 +786,19 @@ export function JourneyView({ wo }: { wo: WoView }) {
         if (!sessions.length && !changes.length) return null;
         return (
           <Card key={p.id} title={`${p.seq}. ${p.process.name}`}>
-            <Paged rows={sessions}>
+            <Paged
+              rows={sessions}
+              filters={[
+                { key: "no", label: "Session", text: (s) => s.sessionNo },
+                { key: "machine", label: "Machine", text: (s) => s.machine.code },
+                { key: "operator", label: "Operator", text: (s) => s.operator ?? "" },
+                { key: "in", label: "Check In", text: (s) => formatDateTime(s.checkInAt) },
+                { key: "out", label: "Check Out", text: (s) => formatDateTime(s.checkOutAt) },
+                { key: "good", label: "Good", text: (s) => formatQty(s.goodQty) },
+                { key: "reject", label: "Reject", text: (s) => formatQty(s.rejectQty) },
+                { key: "result", label: "Result", text: (s) => statusLabel("session", s.status) },
+              ]}
+            >
             {(shown) => (
             <div className="relative -mx-4 overflow-x-auto">
               <table className="w-full text-left text-sm">

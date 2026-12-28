@@ -91,7 +91,7 @@ function columnsFor(section: Section, today: string): Column<DailyJob>[] {
       { key: "job", header: "Job Order", cell: jobCell },
       { key: "label", header: "Part Code / Label", hideOnMobile: true, cell: labelCell },
       { key: "step", header: "Current step / machine", cell: stepCell },
-      { key: "progress", header: "Progress", cell: (r) => <StepProgress r={r} /> },
+      { key: "progress", header: "Progress", text: (r) => `${r.steps.done} / ${r.steps.total} steps`, cell: (r) => <StepProgress r={r} /> },
       {
         key: "out",
         header: "Output on day",

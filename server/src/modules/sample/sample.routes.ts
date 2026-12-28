@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { Deps } from "../../deps";
 import type { Prisma } from "../../generated/prisma/client";
 import { DAY_KEY, dateColumnKey } from "../../lib/day";
+import { by, columnFilters } from "../../lib/column-filter";
 import { errors } from "../../lib/errors";
 import { body, idParam, ok, pageMeta, params, query } from "../../lib/http";
 import { D, isQtyInput, q } from "../../lib/qty";
@@ -86,6 +87,27 @@ export function sampleRoutes(deps: Deps) {
     };
   };
 
+  /** Separate filters of the list (web: config/list-filters.ts). */
+  const columns = columnFilters<Prisma.SampleRequestWhereInput>(db, {
+    no: by.text((c) => ({ requestNo: c })),
+    description: by.text((c) => ({ description: c })),
+    partCode: by.text((c) => ({ product: { is: { productCode: c } } })),
+    label: by.text((c) => ({ product: { is: { name: c } } })),
+    customer: by.text((c) => ({ customerName: c })),
+    customerRef: by.text((c) => ({ customerRef: c })),
+    qty: by.number((r) => ({ quantity: r })),
+    uom: by.text((c) => ({ uom: c })),
+    required: by.day((r) => ({ requiredDate: r })),
+    priority: by.choice(["LOW", "NORMAL", "HIGH", "URGENT"], (priority) => ({ priority })),
+    stage: by.choice(["WAITING_APPROVAL", "DEVELOPMENT", "PRODUCTION", "INTERNAL_CHECK", "READY_TO_SEND", "WITH_CUSTOMER", "NEW_ROUND", "APPROVED", "DECLINED", "CANCELLED"], async (stage) => {
+      if (stage === "WAITING_APPROVAL") return { status: "REQUESTED" };
+      if (stage === "APPROVED" || stage === "DECLINED" || stage === "CANCELLED") return { status: stage };
+      // The other stages come from the latest round of an open request (stageOf).
+      const open = await db.sampleRequest.findMany({ where: { status: "ACCEPTED" }, include: listInclude });
+      return { id: { in: open.filter((x) => head(x).stage === stage).map((x) => x.id) } };
+    }),
+    job: by.text((c) => ({ rounds: { some: { workOrder: { woNo: c } } } })),
+  });
   r.get("/", VIEW, async (req, res) => {
     const f = query(req, z.object({
       page: z.coerce.number().int().min(1).default(1),
@@ -96,13 +118,14 @@ export function sampleRoutes(deps: Deps) {
       sampleType: z.enum(svc.TYPES).optional(),
       productId: z.uuid().optional(),
     }));
-    const where: Prisma.SampleRequestWhereInput = {
+    const base: Prisma.SampleRequestWhereInput = {
       ...(f.status === "OPEN" ? { status: { in: ["REQUESTED", "ACCEPTED"] } } : f.status ? { status: f.status } : {}),
       ...(f.source ? { source: f.source } : {}),
       ...(f.sampleType ? { sampleType: f.sampleType } : {}),
       ...(f.productId ? { productId: f.productId } : {}),
       ...(f.q ? { OR: [{ requestNo: { contains: f.q } }, { description: { contains: f.q } }, { customerName: { contains: f.q } }, { customerRef: { contains: f.q } }, { product: { productCode: { contains: f.q } } }, { product: { name: { contains: f.q } } }] } : {}),
     };
+    const where: Prisma.SampleRequestWhereInput = { AND: [base, ...(await columns(req))] };
     const [total, rows] = await Promise.all([db.sampleRequest.count({ where }), db.sampleRequest.findMany({ where, include: listInclude, orderBy: [{ createdAt: "desc" }], skip: (f.page - 1) * f.pageSize, take: f.pageSize })]);
     res.json(ok(rows.map(head), pageMeta(f.page, f.pageSize, total)));
   });

@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Deps } from "../../deps";
 import type { Prisma } from "../../generated/prisma/client";
 import { DAY_KEY, dateColumn, dateColumnKey, dayKey } from "../../lib/day";
+import { by, columnFilters } from "../../lib/column-filter";
 import { errors } from "../../lib/errors";
 import { body, idParam, ok, pageMeta, params, query } from "../../lib/http";
 import { nextNumber } from "../../lib/numbering";
@@ -12,7 +13,7 @@ import { requirePermission } from "../../middleware/auth";
 import { requireUser } from "../../middleware/context";
 import { recordAudit } from "../audit/audit.service";
 import { text } from "../masterdata/fields";
-import { BOM_CODE, partCodeOf } from "./art-no";
+import { codeContains, BOM_CODE, partCodeOf } from "./art-no";
 
 /** Customer approvals (mounted at /approvals). Rules: approval.service.ts. */
 const KINDS = ["DIGITAL_PROOF", "PHYSICAL_PROOF", "COLOUR"] as const;
@@ -55,14 +56,27 @@ export function approvalRoutes(deps: Deps) {
   };
   const subject = (x: Row) => (x.artworkRevision ? `${partCodeOf(x.artworkRevision.bom)} artwork Rev ${x.artworkRevision.revisionNo}` : `${x.colourRevision?.standard.code} Rev ${x.colourRevision?.revisionNo}`);
 
+  /** Separate filters of the list (web: config/list-filters.ts). */
+  const columns = columnFilters<Prisma.CustomerApprovalWhereInput>(db, {
+    no: by.text((c) => ({ approvalNo: c })),
+    artwork: by.text((_c, term) => ({ artworkRevision: { is: { bom: codeContains(term) } } })),
+    colour: by.text((c) => ({ colourRevision: { is: { standard: { OR: [{ code: c }, { name: c }] } } } })),
+    partCode: by.text((c) => ({ product: { productCode: c } })),
+    label: by.text((c) => ({ product: { name: c } })),
+    customer: by.text((c) => ({ customerName: c })),
+    sent: by.moment((r) => ({ sentAt: r })),
+    sentBy: by.person((ids) => ({ sentById: ids })),
+    reference: by.text((c) => ({ reference: c })),
+  });
   r.get("/", requirePermission("bom.view"), async (req, res) => {
     const f = query(req, z.object({ page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(200).default(25), q: z.string().trim().max(60).optional(), status: z.enum(["WAITING", "APPROVED", "REJECTED", "CANCELLED"]).optional(), kind: z.enum(KINDS).optional(), productId: z.uuid().optional() }));
-    const where: Prisma.CustomerApprovalWhereInput = {
+    const base: Prisma.CustomerApprovalWhereInput = {
       ...(f.status ? { status: f.status } : {}),
       ...(f.kind ? { kind: f.kind } : {}),
       ...(f.productId ? { productId: f.productId } : {}),
       ...(f.q ? { OR: [{ approvalNo: { contains: f.q } }, { customerName: { contains: f.q } }, { reference: { contains: f.q } }, { product: { productCode: { contains: f.q } } }, { product: { name: { contains: f.q } } }, { colourRevision: { standard: { code: { contains: f.q } } } }] } : {}),
     };
+    const where: Prisma.CustomerApprovalWhereInput = { AND: [base, ...(await columns(req))] };
     const [total, rows] = await Promise.all([db.customerApproval.count({ where }), db.customerApproval.findMany({ where, include, orderBy: [{ sentAt: "desc" }, { approvalNo: "desc" }], skip: (f.page - 1) * f.pageSize, take: f.pageSize })]);
     const names = await userNames(db, rows.flatMap((x) => [x.sentById, x.recordedById]));
     res.json(ok(rows.map((x) => view(x, names)), pageMeta(f.page, f.pageSize, total)));

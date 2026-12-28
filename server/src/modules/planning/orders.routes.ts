@@ -2,6 +2,7 @@ import { Router, type Request } from "express";
 import { z } from "zod";
 import type { Prisma } from "../../generated/prisma/client";
 import type { Deps } from "../../deps";
+import { by, columnFilters } from "../../lib/column-filter";
 import { errors } from "../../lib/errors";
 import { body, idParam, ok, pageMeta, params, query } from "../../lib/http";
 import type { DbOrTx } from "../../lib/prisma";
@@ -70,6 +71,7 @@ const listSchema = z.object({
   /** Job Orders completed on or after this plant day. */
   completedFrom: z.string().regex(DAY_KEY, "Use YYYY-MM-DD").optional(),
 });
+const PRIORITIES = ["LOW", "NORMAL", "HIGH", "URGENT"] as const;
 const WO_STATUSES = ["PLANNED", "RELEASED", "IN_PROGRESS", "PARTIALLY_COMPLETED", "COMPLETED", "ON_HOLD", "CANCELLED"] as const;
 const PJO_STATUSES = ["DRAFT", "RELEASED", "CLOSED", "CANCELLED"] as const;
 /** "A,B" status filter, validated against the enum (an unknown value is a 422, not a server error). */
@@ -183,13 +185,28 @@ export function orderRoutes(deps: Deps) {
   const actor = (req: Request): svc.Actor => ({ user: requireUser(req), ctx: req.ctx });
 
   // ----- Production Job Order -------------------------------------------
+  /** Separate filters of the list (web: config/list-filters.ts). */
+  const pjoColumns = columnFilters<Prisma.ProductionJobOrderWhereInput>(db, {
+    no: by.text((c) => ({ pjoNo: c })),
+    customerRef: by.text((c) => ({ customerRef: c })),
+    partCode: by.text((_c, term) => ({ bom: codeContains(term) })),
+    label: by.text((c) => ({ artworkRevision: { labelDescription: c } })),
+    artworkRev: by.number((r) => ({ artworkRevision: { revisionNo: r } }), true),
+    bomRev: by.number((r) => ({ componentRevision: { is: { revisionNo: r } } }), true),
+    qty: by.number((r) => ({ orderQty: r })),
+    uom: by.text((c) => ({ uom: c })),
+    required: by.day((r) => ({ requiredDate: r })),
+    priority: by.choice(PRIORITIES, (priority) => ({ priority })),
+    sample: by.yesNo((yes) => ({ kind: yes ? "SAMPLE" : "PRODUCTION" })),
+  });
   r.get("/production-job-orders", requirePermission("planning.pjo.view"), async (req, res) => {
     const f = query(req, listSchema);
     const pjoStatus = statusIn(f.status, PJO_STATUSES);
-    const search: Prisma.ProductionJobOrderWhereInput = {
+    const base: Prisma.ProductionJobOrderWhereInput = {
       ...(pjoStatus ? { status: { in: pjoStatus } } : {}),
       ...(f.q ? { OR: [{ pjoNo: { contains: f.q } }, { customerRef: { contains: f.q } }, { salesOrderRef: { contains: f.q } }, { customerPoRef: { contains: f.q } }, { bom: codeContains(f.q) }, { bom: { labelDescription: { contains: f.q } } }] } : {}),
     };
+    const search: Prisma.ProductionJobOrderWhereInput = { AND: [base, ...(await pjoColumns(req))] };
     const where: Prisma.ProductionJobOrderWhereInput = f.stage ? { AND: [search, PJO_STAGE[f.stage]] } : search;
     const [total, rows, planned, inProgress, completed] = await Promise.all([
       db.productionJobOrder.count({ where }),
@@ -325,6 +342,27 @@ export function orderRoutes(deps: Deps) {
   });
 
   // ----- Job Order (Work Order) -----------------------------------------
+  /** Separate filters of the list (web: config/list-filters.ts). */
+  const woColumns = columnFilters<Prisma.WorkOrderWhereInput>(db, {
+    no: by.text((c) => ({ woNo: c })),
+    pjo: by.text((c) => ({ pjo: { pjoNo: c } })),
+    partCode: by.text((_c, term) => ({ pjo: { bom: codeContains(term) } })),
+    label: by.text((c) => ({ pjo: { artworkRevision: { labelDescription: c } } })),
+    qty: by.number((r) => ({ quantity: r })),
+    uom: by.text((c) => ({ uom: c })),
+    // Current = the first step not completed, as in the list.
+    process: by.text(async (_c, term) => {
+      const rows = await db.$queryRaw<{ id: string }[]>`
+        SELECT p.work_order_id AS id FROM work_order_processes p JOIN processes x ON x.id = p.process_id
+        WHERE p.status <> 'COMPLETED' AND LOCATE(${term}, x.name) > 0
+          AND NOT EXISTS (SELECT 1 FROM work_order_processes e WHERE e.work_order_id = p.work_order_id AND e.seq < p.seq AND e.status <> 'COMPLETED')`;
+      return { id: { in: rows.map((r) => r.id) } };
+    }),
+    planned: by.day((r) => ({ plannedDate: r })),
+    required: by.day((r) => ({ pjo: { requiredDate: r } })),
+    priority: by.choice(PRIORITIES, (priority) => ({ priority })),
+    sample: by.yesNo((yes) => ({ pjo: { kind: yes ? "SAMPLE" : "PRODUCTION" } })),
+  });
   r.get("/work-orders", requireAnyPermission("planning.jo.view", "shopfloor.wip.view"), async (req, res) => {
     const f = query(req, listSchema);
     const woStatus = statusIn(f.status, WO_STATUSES);
@@ -334,13 +372,14 @@ export function orderRoutes(deps: Deps) {
       today: { equals: dateColumn(todayKey) },
       week: { gte: dateColumn(todayKey), lt: dateColumn(addDays(todayKey, 7)) },
     };
-    const where: Prisma.WorkOrderWhereInput = {
+    const base: Prisma.WorkOrderWhereInput = {
       ...(woStatus ? { status: { in: woStatus } } : {}),
       ...(f.due ? { status: { in: (woStatus ?? ["PLANNED", "RELEASED", "IN_PROGRESS", "PARTIALLY_COMPLETED", "ON_HOLD"]).filter((s) => s !== "COMPLETED" && s !== "CANCELLED") }, pjo: { requiredDate: dueWhere[f.due] } } : {}),
       ...(f.completedFrom ? { completedAt: { gte: dayRange(f.completedFrom).start } } : {}),
       ...(f.pjoId ? { pjoId: f.pjoId } : {}),
       ...(f.q ? { OR: [{ woNo: { contains: f.q } }, { pjo: { pjoNo: { contains: f.q } } }, { pjo: { bom: codeContains(f.q) } }, { pjo: { artworkRevision: { labelDescription: { contains: f.q } } } }] } : {}),
     };
+    const where: Prisma.WorkOrderWhereInput = { AND: [base, ...(await woColumns(req))] };
     const [total, rows] = await Promise.all([
       db.workOrder.count({ where }),
       db.workOrder.findMany({

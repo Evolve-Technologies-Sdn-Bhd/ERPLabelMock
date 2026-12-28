@@ -2,6 +2,7 @@ import { Router, type Request } from "express";
 import { z } from "zod";
 import type { Prisma, WorkOrderStatus } from "../../generated/prisma/client";
 import type { Deps } from "../../deps";
+import { by, columnFilters } from "../../lib/column-filter";
 import { errors } from "../../lib/errors";
 import { body, idParam, ok, pageMeta, params, pctIn, query } from "../../lib/http";
 import { D, isQtyInput, q } from "../../lib/qty";
@@ -372,6 +373,18 @@ export function shopfloorRoutes(deps: Deps) {
   });
 
   /** Check In / Check Out history. */
+  /** Separate filters of the list (web: config/list-filters.ts). */
+  const sessionColumns = columnFilters<Prisma.ProductionSessionWhereInput>(db, {
+    no: by.text((c) => ({ sessionNo: c })),
+    operator: by.person((ids) => ({ operatorId: ids })),
+    job: by.text((c) => ({ workOrder: { woNo: c } })),
+    process: by.text((c) => ({ woProcess: { process: { name: c } } })),
+    checkIn: by.moment((r) => ({ checkInAt: r })),
+    checkOut: by.moment((r) => ({ checkOutAt: r })),
+    good: by.number((r) => ({ goodQty: r })),
+    reject: by.number((r) => ({ rejectQty: r })),
+    result: by.choice(["COMPLETED", "PARTIAL", "SHIFT_END", "MACHINE_CHANGE", "MACHINE_BREAKDOWN"], (checkOutType) => ({ checkOutType })),
+  });
   r.get("/sessions", MONITOR, async (req, res) => {
     const f = query(
       req,
@@ -385,7 +398,7 @@ export function shopfloorRoutes(deps: Deps) {
         q: z.string().trim().max(60).optional(),
       }),
     );
-    const where: Prisma.ProductionSessionWhereInput = {
+    const base: Prisma.ProductionSessionWhereInput = {
       ...(f.status ? { status: f.status } : {}),
       ...(f.machineId ? { machineId: f.machineId } : {}),
       ...(f.operatorId ? { operatorId: f.operatorId } : {}),
@@ -393,6 +406,7 @@ export function shopfloorRoutes(deps: Deps) {
       ...(f.from || f.to ? { checkInAt: { ...(f.from ? { gte: f.from } : {}), ...(f.to ? { lte: f.to } : {}) } } : {}),
       ...(f.q ? { OR: [{ sessionNo: { contains: f.q } }, { workOrder: { woNo: { contains: f.q } } }] } : {}),
     };
+    const where: Prisma.ProductionSessionWhereInput = { AND: [base, ...(await sessionColumns(req))] };
     const [total, rows] = await Promise.all([
       db.productionSession.count({ where }),
       db.productionSession.findMany({
@@ -517,13 +531,26 @@ export function shopfloorRoutes(deps: Deps) {
     );
   });
 
+  /** Separate filters of the list (web: config/list-filters.ts). */
+  const breakdownColumns = columnFilters<Prisma.MachineBreakdownWhereInput>(db, {
+    no: by.text((c) => ({ breakdownNo: c })),
+    reported: by.moment((r) => ({ reportedAt: r })),
+    machine: by.text((c) => ({ machine: { code: c } })),
+    // The code is kept; the screen shows it with spaces.
+    reason: by.text((c, term) => ({ OR: [{ reason: c }, { reason: { contains: term.replace(/ /g, "_") } }] })),
+    remarks: by.text((c) => ({ remarks: c })),
+    job: by.text(async (c) => ({ workOrderId: { in: (await db.workOrder.findMany({ where: { woNo: c }, select: { id: true } })).map((x) => x.id) } })),
+    expected: by.moment((r) => ({ expectedReadyAt: r, status: { not: "RESOLVED" } })),
+    resolvedBy: by.person((ids) => ({ resolvedById: ids })),
+  });
   r.get("/breakdowns", requireAnyPermission("shopfloor.output.view", "shopfloor.breakdown.release"), async (req, res) => {
     const f = query(req, range.extend({ ...paging, status: z.enum(["OPEN", "UNDER_MAINTENANCE", "RESOLVED"]).optional(), machineId: z.uuid().optional(), open: z.enum(["1"]).optional() }));
-    const where = {
+    const base: Prisma.MachineBreakdownWhereInput = {
       ...(f.open ? { status: { not: "RESOLVED" as const } } : f.status ? { status: f.status } : {}),
       ...(f.machineId ? { machineId: f.machineId } : {}),
       ...(f.from || f.to ? { reportedAt: { ...(f.from ? { gte: f.from } : {}), ...(f.to ? { lte: f.to } : {}) } } : {}),
     };
+    const where: Prisma.MachineBreakdownWhereInput = { AND: [base, ...(await breakdownColumns(req))] };
     const [total, rows] = await Promise.all([
       db.machineBreakdown.count({ where }),
       db.machineBreakdown.findMany({
@@ -583,9 +610,24 @@ export function shopfloorRoutes(deps: Deps) {
     res.json(ok(rows.sort((a, b) => Number(b.down) - Number(a.down) || Number(b.started) - Number(a.started) || a.woNo.localeCompare(b.woNo))));
   });
 
+  const machineIds = async (code: { contains: string }) => (await db.machine.findMany({ where: { code }, select: { id: true } })).map((m) => m.id);
+  /** Separate filters of the list (web: config/list-filters.ts). */
+  const changeColumns = columnFilters<Prisma.MachineChangeWhereInput>(db, {
+    job: by.text((c) => ({ woProcess: { workOrder: { woNo: c } } })),
+    process: by.text((c) => ({ woProcess: { process: { name: c } } })),
+    from: by.text(async (c) => ({ fromMachineId: { in: await machineIds(c) } })),
+    to: by.text(async (c) => ({ toMachineId: { in: await machineIds(c) } })),
+    good: by.number((r) => ({ prevMachineGood: r })),
+    reject: by.number((r) => ({ prevMachineReject: r })),
+    outstanding: by.number((r) => ({ outstandingQty: r })),
+    reason: by.text((c) => ({ reason: c })),
+    requestedBy: by.person((ids) => ({ requestedById: ids })),
+    requested: by.moment((r) => ({ requestedAt: r })),
+  });
   r.get("/machine-changes", requireAnyPermission("shopfloor.output.view", "shopfloor.machine.change", "shopfloor.machine.change.approve"), async (req, res) => {
     const f = query(req, z.object({ ...paging, status: z.enum(["PENDING", "APPROVED", "REJECTED"]).optional() }));
-    const where = f.status ? { status: f.status } : {};
+    const base: Prisma.MachineChangeWhereInput = f.status ? { status: f.status } : {};
+    const where: Prisma.MachineChangeWhereInput = { AND: [base, ...(await changeColumns(req))] };
     const [total, rows] = await Promise.all([
       db.machineChange.count({ where }),
       db.machineChange.findMany({

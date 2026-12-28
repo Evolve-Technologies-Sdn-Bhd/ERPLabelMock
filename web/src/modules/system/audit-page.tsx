@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { useSearchParams } from "react-router";
 import { DataTable, PageHeader, SearchInput, type Column } from "@/components/common";
+import { useColumnFilters } from "@/components/list-filters";
 import { Badge, Dialog, Input, Select } from "@/components/ui";
 import { api, qs } from "@/lib/api";
 import { formatDateTime, humanize } from "@/lib/utils";
@@ -30,12 +31,14 @@ export function AuditPage() {
       }),
     [setParams],
   );
+  const filters = useColumnFilters("audit");
   const list = useQuery({
-    queryKey: ["audit", f],
+    queryKey: ["audit", f, filters.query],
     queryFn: () =>
       api.list<AuditRow>(
         `/audit${qs({
           ...f,
+          ...filters.query,
           // date inputs are local days: send the whole day
           from: f.from ? new Date(`${f.from}T00:00:00`).toISOString() : undefined,
           to: f.to ? new Date(`${f.to}T23:59:59.999`).toISOString() : undefined,
@@ -81,6 +84,7 @@ export function AuditPage() {
         pageCount={list.data?.meta.pageCount}
         total={list.data?.meta.total}
         onPage={(p) => setParam({ page: String(p) })}
+        filters={filters}
         onRowClick={setOpen}
         toolbar={
           <>

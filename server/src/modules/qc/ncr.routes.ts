@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Deps } from "../../deps";
 import type { Ncr, Prisma } from "../../generated/prisma/client";
 import { DAY_KEY, dateColumn, dateColumnKey, dayKey } from "../../lib/day";
+import { by, columnFilters } from "../../lib/column-filter";
 import { errors, type FieldIssue } from "../../lib/errors";
 import { body, idParam, ok, pageMeta, params, query } from "../../lib/http";
 import { nextNumber } from "../../lib/numbering";
@@ -97,15 +98,30 @@ export function ncrRoutes(deps: Deps) {
     return n;
   };
 
+  /** Separate filters of the list (web: config/list-filters.ts). */
+  const columns = columnFilters<Prisma.NcrWhereInput>(db, {
+    no: by.text((c) => ({ ncrNo: c })),
+    title: by.text((c) => ({ title: c })),
+    customer: by.text((c) => ({ customerName: c })),
+    job: by.text((c) => ({ workOrder: { is: { woNo: c } } })),
+    severity: by.choice(["MINOR", "MAJOR", "CRITICAL"], (severity) => ({ severity })),
+    overdue: by.yesNo((yes) => {
+      const late: Prisma.NcrWhereInput = { status: "ACTION", actions: { some: { completedAt: null, dueDate: { lt: dateColumn(dayKey(deps.now())) } } } };
+      return yes ? late : { NOT: late };
+    }),
+    raised: by.moment((r) => ({ raisedAt: r })),
+    raisedBy: by.person((ids) => ({ raisedById: ids })),
+  });
   r.get("/", VIEW, async (req, res) => {
     const f = query(req, z.object({ page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(200).default(25), q: z.string().trim().max(60).optional(), status: z.enum(["OPEN", "ACTION", "CLOSED", "CANCELLED", "UNFINISHED"]).optional(), source: createSchema.shape.source.optional(), workOrderId: z.uuid().optional() }));
-    const where: Prisma.NcrWhereInput = {
+    const base: Prisma.NcrWhereInput = {
       // UNFINISHED = open or actions running (the user journey continues these).
       ...(f.status === "UNFINISHED" ? { status: { in: ["OPEN", "ACTION"] } } : f.status ? { status: f.status } : {}),
       ...(f.source ? { source: f.source } : {}),
       ...(f.workOrderId ? { workOrderId: f.workOrderId } : {}),
       ...(f.q ? { OR: [{ ncrNo: { contains: f.q } }, { title: { contains: f.q } }, { customerName: { contains: f.q } }, { workOrder: { woNo: { contains: f.q } } }] } : {}),
     };
+    const where: Prisma.NcrWhereInput = { AND: [base, ...(await columns(req))] };
     const [total, rows] = await Promise.all([db.ncr.count({ where }), db.ncr.findMany({ where, include, orderBy: [{ raisedAt: "desc" }, { ncrNo: "desc" }], skip: (f.page - 1) * f.pageSize, take: f.pageSize })]);
     const names = await people(rows);
     const today = dayKey(deps.now());

@@ -29,7 +29,7 @@ import { GUIDED_FLOWS } from "@/config/flows";
 import { FLOW_GROUPS, SYSTEM_FLOWS } from "@/config/user-flows";
 import { FlowCard } from "@/pages/flows-page";
 import { api, qs } from "@/lib/api";
-import { cn, formatDateTime } from "@/lib/utils";
+import { cn, formatDate, formatDateTime } from "@/lib/utils";
 import { useProcesses } from "@/modules/planning/api";
 import { useAuth } from "@/stores/auth";
 
@@ -559,7 +559,23 @@ function Schedule({ rows, jobs }: { rows: ScheduleRow[]; jobs: NonNullable<Dash[
       {!rows.length ? (
         <p className="py-3 text-sm text-muted">No open Job Orders.</p>
       ) : (
-        <Paged key={`${sort.key}${sort.dir}`} rows={sorted}>
+        <Paged
+          rows={sorted}
+          filters={[
+            { key: "wo", label: "Job Order", text: (r) => r.woNo },
+            { key: "pjo", label: "PJO no.", text: (r) => r.pjoNo },
+            { key: "ref", label: "Customer ref.", text: (r) => r.customerRef ?? "" },
+            { key: "part", label: "Part Code", text: (r) => r.fatherCode },
+            { key: "process", label: "Current Process", text: (r) => r.currentProcess ?? "" },
+            { key: "planned", label: "Planned", text: (r) => fmt(r.planned) },
+            { key: "finished", label: "Finished", text: (r) => fmt(r.output) },
+            { key: "remaining", label: "Remaining", text: (r) => fmt(r.remaining) },
+            { key: "required", label: "Required", text: (r) => formatDate(r.requiredDate) },
+            { key: "due", label: "Due", text: (r) => DUE_LABEL[r.due].text },
+            { key: "status", label: "Status", text: (r) => statusLabel("wo", r.status) },
+            { key: "priority", label: "Priority", text: (r) => statusLabel("priority", r.priority) },
+          ]}
+        >
         {(shown) => (
         <div className="relative -mx-4 overflow-x-auto">
           <table className="w-full min-w-[56rem] text-sm">

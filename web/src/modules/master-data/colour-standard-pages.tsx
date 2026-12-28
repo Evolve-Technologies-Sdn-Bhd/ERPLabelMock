@@ -3,6 +3,7 @@ import { Plus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import { DataTable, ErrorState, LoadingState, PageHeader, SearchInput, type Column } from "@/components/common";
+import { useColumnFilters } from "@/components/list-filters";
 import { StatusBadge } from "@/components/status";
 import { Badge, Button, Card, Field, Input, Select } from "@/components/ui";
 import { api, ApiError, qs } from "@/lib/api";
@@ -53,7 +54,8 @@ export function ColourStandardListPage() {
       return next;
     });
   const page = Number(get("page") || 1);
-  const list = useColourStandards({ page, q: get("q"), status: get("status") });
+  const filters = useColumnFilters("colourStandards");
+  const list = useColourStandards({ page, q: get("q"), status: get("status"), ...filters.query });
   const [creating, setCreating] = useState(false);
   const columns: Column<ColourStandard>[] = [
     {
@@ -110,6 +112,7 @@ export function ColourStandardListPage() {
         pageCount={list.data?.meta.pageCount}
         total={list.data?.meta.total}
         onPage={(p) => set({ page: String(p) })}
+        filters={filters}
         onRowClick={(c) => navigate(`${LIST}/${c.id}`)}
         toolbar={
           <>

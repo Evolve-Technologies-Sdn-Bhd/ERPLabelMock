@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { DataTable, type Column } from "@/components/common";
+import { useColumnFilters } from "@/components/list-filters";
 import { useUrlFilters } from "@/components/forms";
 import { Badge, Select } from "@/components/ui";
 import { api, qs } from "@/lib/api";
@@ -34,7 +35,8 @@ export const useDowntimeReasons = () => useQuery({ queryKey: ["hh", "downtime-re
 export function DowntimeList() {
   const { get, set, page } = useUrlFilters();
   const machines = useMachines({ status: "ACTIVE" });
-  const p = { page, machineId: get("machineId"), open: get("open") };
+  const filters = useColumnFilters("downtimes");
+  const p = { page, machineId: get("machineId"), open: get("open"), ...filters.query };
   const list = useQuery({ queryKey: ["shopfloor", "downtimes", p], queryFn: () => api.list<Downtime>(`/shopfloor/downtimes${qs(p)}`), placeholderData: (prev) => prev, refetchInterval: 30_000 });
   const columns: Column<Downtime>[] = [
     { key: "machine", header: "Machine", cell: (d) => <span className="font-medium">{d.machine.code}</span> },
@@ -74,6 +76,7 @@ export function DowntimeList() {
       pageCount={list.data?.meta.pageCount}
       total={list.data?.meta.total}
       onPage={(n) => set({ page: String(n) })}
+      filters={filters}
       toolbar={
         <>
           <Select value={get("machineId")} onChange={(e) => set({ machineId: e.target.value })} className="sm:w-56" aria-label="Machine">

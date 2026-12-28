@@ -11,7 +11,7 @@ import type { Dashboard } from "@/modules/handheld/types";
 import type { BoardMachine } from "./monitor-pages";
 
 /** Report a breakdown from the desktop: choose the machine, then the same form as the handheld. */
-export function ReportBreakdownDialog({ onClose }: { onClose: () => void }) {
+export function ReportBreakdownDialog({ onClose, onReported }: { onClose: () => void; onReported: () => void }) {
   const { can } = useAuth();
   const toast = useToast();
   const qc = useQueryClient();
@@ -25,6 +25,7 @@ export function ReportBreakdownDialog({ onClose }: { onClose: () => void }) {
   const done = ([first, ...rest]: string[]) => {
     toast.success(`${first} reported. ${rest.join(" ")}`);
     for (const key of ["shopfloor", "planning", "hh", "wms", "dashboard"]) void qc.invalidateQueries({ queryKey: [key] });
+    onReported();
     onClose();
   };
 

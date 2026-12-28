@@ -3,7 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { DataTable, ErrorState, LoadingState, PageHeader, SearchInput, type Column } from "@/components/common";
+import { DataTable, ErrorState, LoadingState, PageHeader, SearchInput, Tabs, type Column } from "@/components/common";
+import { withParams } from "@/components/forms";
 import { checkoutLabel, StatusBadge } from "@/components/status";
 import { Button, Checkbox, Dialog, Field, Input, Select } from "@/components/ui";
 import { api, qs } from "@/lib/api";
@@ -125,10 +126,14 @@ export function MachineOutputControlPage() {
   );
 }
 
-/** Shopfloor › Machine Downtime: machines that broke down, and stops while the job stays checked in. */
+/** Shopfloor › Machine Downtime: machines that broke down, and stops while the job stays checked in; one tab each. */
 export function MachineDowntimePage() {
   const { can } = useAuth();
   const [reporting, setReporting] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const stops = can("shopfloor.output.view");
+  const tab = stops && params.get("tab") === "stops" ? "stops" : "breakdowns";
+  const open = (id: "breakdowns" | "stops") => setParams(withParams({ tab: id === "stops" ? id : null }));
   return (
     <>
       <PageHeader
@@ -144,15 +149,18 @@ export function MachineDowntimePage() {
           )
         }
       />
-      {reporting && <ReportBreakdownDialog onClose={() => setReporting(false)} />}
-      <h2 className="mb-2 font-display text-lg font-semibold">Breakdowns</h2>
-      <Breakdowns />
-      {can("shopfloor.output.view") && (
-        <>
-          <h2 className="mt-8 mb-2 font-display text-lg font-semibold">Stops during a job</h2>
-          <DowntimeList />
-        </>
+      {reporting && <ReportBreakdownDialog onClose={() => setReporting(false)} onReported={() => open("breakdowns")} />}
+      {stops && (
+        <Tabs
+          tabs={[
+            { id: "breakdowns", label: "Breakdowns" },
+            { id: "stops", label: "Stops during a job" },
+          ]}
+          value={tab}
+          onChange={open}
+        />
       )}
+      {tab === "stops" ? <DowntimeList /> : <Breakdowns />}
     </>
   );
 }

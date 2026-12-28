@@ -114,7 +114,7 @@ export function HandoverFloorView({ floor, links = true }: { floor: HandoverFloo
               {s.stops.map((d) => (
                 <li key={`${d.machineId}-${d.startedAt}`} className="flex items-start justify-between gap-3 py-1.5">
                   <span>
-                    <Ref to={DOWNTIME} links={links}>
+                    <Ref to={`${DOWNTIME}?tab=stops`} links={links}>
                       {d.machine}
                     </Ref>{" "}
                     stopped: {d.reason}

@@ -14,7 +14,7 @@ import { requestMachineChange } from "../shopfloor/session.service";
 import { BLOCKED_MACHINE } from "../shopfloor/state";
 import { loadCalendar } from "./capacity.routes";
 import { hmMinutes, workedSpans, workingSpans, workWindows } from "./calendar.rules";
-import { buildSchedule, compareJobs, machinesFor, type InterruptInput, type JobInput, type KeptOp, type MachineInput, type Priority, type ScheduleResult, type StepInput } from "./schedule.rules";
+import { buildSchedule, compareJobs, machinesFor, stepMinutes, type InterruptInput, type JobInput, type KeptOp, type MachineInput, type Priority, type ScheduleResult, type StepInput } from "./schedule.rules";
 import { BOM_CODE, partCodeOf } from "../bom/art-no";
 import { scheduleSettings, type ScheduleSettings } from "./schedule-settings";
 import { waitingForMaterial } from "./start-gate";
@@ -276,21 +276,27 @@ interface Move {
   process: string;
   machineId: string;
   machineCode: string;
+  /** Setup and run there (null = not known), and on the machine it comes from. */
+  minutes: number | null;
+  from: { machineCode: string; minutes: number | null } | null;
 }
 
 /** Plan one step of the urgent Job Order on the chosen machine only. */
 async function planMove(tx: Prisma.TransactionClient, user: AuthUser, input: LoadedInput, workOrderId: string, move: { woProcessId: string; machineId: string }): Promise<Move> {
   if (!user.permissions.has(APPROVE_CHANGE)) throw errors.forbidden();
-  const step = input.jobs.find((j) => j.workOrderId === workOrderId)?.steps.find((s) => s.woProcessId === move.woProcessId);
-  if (!step) throw errors.validation([{ path: "move", message: "The process is not part of this Job Order" }]);
+  const job = input.jobs.find((j) => j.workOrderId === workOrderId);
+  const step = job?.steps.find((s) => s.woProcessId === move.woProcessId);
+  if (!job || !step) throw errors.validation([{ path: "move", message: "The process is not part of this Job Order" }]);
   if (step.completed) throw errors.rule("PROCESS_COMPLETED", "This process is already completed.");
   if (step.runningMachineId) throw errors.rule("SESSION_RUNNING", "This process is running. Check Out with type Machine Change instead.");
   const to = moveTargets(input.machines, step).find((m) => m.id === move.machineId);
   if (!to) throw errors.rule("MACHINE_NOT_POSSIBLE", `${input.machineRows.find((m) => m.id === move.machineId)?.code ?? "This machine"} can't take ${step.processName}: it must be working, have a speed for the process${step.machineIds?.length ? " and be ticked on the Master Card" : step.category ? ` and be in machine category ${step.category.code} of the Master Card` : ""}.`);
   if (await tx.machineChange.count({ where: { woProcessId: step.woProcessId, status: "PENDING" } })) throw errors.rule("CHANGE_PENDING", "A machine change for this process is already waiting for approval.");
+  const fromId = step.assignedMachineId ?? input.appliedOps.find((o) => o.woProcessId === step.woProcessId)?.machineId;
+  const from = input.machines.find((m) => m.id === fromId && m.id !== to.id);
   step.assignedMachineId = to.id;
   input.kept = input.kept.filter((k) => k.woProcessId !== step.woProcessId);
-  return { woProcessId: step.woProcessId, process: step.processName, machineId: to.id, machineCode: to.code };
+  return { woProcessId: step.woProcessId, process: step.processName, machineId: to.id, machineCode: to.code, minutes: stepMinutes(to, job, step), from: from ? { machineCode: from.code, minutes: stepMinutes(from, job, step) } : null };
 }
 
 /** Summary stored with the run (what the planner sees before applying). */
@@ -330,11 +336,11 @@ export async function createRun(
 
   let impact: ReturnType<typeof compareJobs> | undefined;
   if (urgent) {
-    const before = new Map<string, Date | null>();
-    for (const o of input.appliedOps) {
-      const prev = before.get(o.workOrderId);
-      if (!prev || o.plannedEnd > prev) before.set(o.workOrderId, o.plannedEnd);
-    }
+    // Compared with what the applied plan gives from now on. Its own times pass by when nobody starts,
+    // and an order that is late already would look as if this run made it late.
+    const inPlan = new Set(input.appliedOps.map((o) => o.workOrderId));
+    const { forecast } = await liveForecast(tx, now);
+    const before = new Map(forecast.jobs.filter((j) => inPlan.has(j.workOrderId)).map((j) => [j.workOrderId, j.plannedEnd]));
     impact = compareJobs(before, result.jobs, input.windows, input.finishHours * 60).filter((x) => x.workOrderId === urgent.workOrderId || (x.shiftMinutes ?? 0) !== 0 || x.becomesLate);
   }
 

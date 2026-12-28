@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
 import { beforeEach, describe, expect, it } from "vitest";
+import { dayKey } from "../src/lib/day";
 import { setupDb } from "./db-helpers";
 
 /** Cut queue: the urgent Job Order goes right after the one running now, which is never stopped (user request 2026-12-23). */
@@ -163,6 +164,23 @@ describe("moved to another machine by the cut queue (user request 2026-12-24)", 
     expect(order(await auto(), fx1)).toContain(b.woNo);
     expect((await tryIn(fx2, b).expect(422)).body.code).toBe("ASSIGNED_ELSEWHERE");
     expect(c.woNo).toBeTruthy();
+  });
+
+  it("compares with what the plan gives now, not with planned times that have passed, and tells a slower machine", async () => {
+    await secondFlexo();
+    await admin.put(`/planning/machines/${fx2}/rates`, { rates: [{ processId: print, rate: 100, rateUom: "PCS", ratePer: "MINUTE", setupMinutes: 15 }] }).expect(200);
+    const wo = await newWo(20_000);
+    await planner.post(`/planning/schedule/runs/${(await auto()).id}/apply`).expect(200);
+    // Nobody starts it: two days later its planned times and its required date are over.
+    await t.db.productionJobOrder.update({ where: { id: pjo }, data: { requiredDate: new Date(`${dayKey(t.clock.now())}T00:00:00Z`) } });
+    t.clock.advance(48 * 60 * MIN);
+    admin = await t.login("admin");
+    const run = (await move(admin, wo, fx2)).body.data;
+    expect(run.summary.move).toMatchObject({ machineCode: "FX-02", minutes: 215, from: { machineCode: "FX-01", minutes: 35 } });
+    const [x] = run.summary.impact;
+    expect(x).toMatchObject({ woNo: wo.woNo, before: new Date(t.clock.now().getTime() + 35 * MIN).toISOString(), shiftMinutes: 180, becomesLate: false });
+    expect(x.lateBefore).toBeGreaterThan(0);
+    expect(x.lateAfter - x.lateBefore).toBe(180);
   });
 
   it("only to a machine that can take it, and never a running job", async () => {

@@ -371,6 +371,17 @@ export function PutFirstDialog({ onClose, onDone, job }: { onClose: () => void; 
   );
 }
 
+/** An empty machine can still be the slower one: say so before it is applied. */
+function SlowerMachine({ move }: { move: ScheduleRun["summary"]["move"] }) {
+  const from = move?.from;
+  if (!move?.minutes || !from?.minutes || move.minutes <= from.minutes) return null;
+  return (
+    <p className="rounded-md bg-warning-soft p-3 text-sm">
+      <b>{move.machineCode}</b> is slower for this job: {move.process} takes {hours(move.minutes)} there and {hours(from.minutes)} on {from.machineCode}. Speeds are set in Master Data › Machine.
+    </p>
+  );
+}
+
 /** Where the dropped step really goes: the scheduler takes the machine that finishes it earliest, and its earlier steps come first. */
 function DropResult({ run, drop }: { run: ScheduleRun; drop: CutDrop }) {
   const ops = run.operations.filter((o) => o.woProcessId === drop.woProcessId).sort((a, b) => a.plannedStart.localeCompare(b.plannedStart));
@@ -434,6 +445,7 @@ export function ReviewDialog({ id, onClose, drop, discardOnLeave }: { id: string
           {r!.status !== "DRAFT" && <Badge tone="neutral">This run is {r!.status.toLowerCase()}</Badge>}
           {drop && <DropResult run={r!} drop={drop} />}
           {!drop && s!.move && <p className="rounded-md bg-info-soft p-3 text-sm">{s!.move.process} of the urgent Job Order moves to <b>{s!.move.machineCode}</b> and stays there.</p>}
+          <SlowerMachine move={s!.move} />
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {(
               [
@@ -459,7 +471,7 @@ export function ReviewDialog({ id, onClose, drop, discardOnLeave }: { id: string
                   { key: "before", header: "Finish before", cell: (x) => formatDateTime(x.before) },
                   { key: "after", header: "Finish after", cell: (x) => formatDateTime(x.after) },
                   { key: "shift", header: "Change", cell: (x) => <span className={cn("tabular-nums", (x.shiftMinutes ?? 0) > 0 && "text-warning", (x.shiftMinutes ?? 0) < 0 && "text-success")}>{shiftText(x.shiftMinutes)}</span> },
-                  { key: "late", header: "", cell: (x) => (x.becomesLate ? <Badge tone="danger">Becomes late</Badge> : lateText(x.lateAfter) ? <Badge tone="warning">{lateText(x.lateAfter)}</Badge> : null) },
+                  { key: "late", header: "", cell: (x) => (x.becomesLate ? <Badge tone="danger">Becomes late</Badge> : lateText(x.lateAfter) ? <Badge tone="warning">{x.lateBefore ? "Late already" : lateText(x.lateAfter)}</Badge> : null) },
                 ]}
                 rows={s!.impact}
                 rowKey={(x) => x.workOrderId}
@@ -470,7 +482,7 @@ export function ReviewDialog({ id, onClose, drop, discardOnLeave }: { id: string
           {s!.late.length > 0 && (
             <p className="flex items-start gap-2 rounded-md bg-danger-soft p-3 text-sm">
               <AlertTriangle className="mt-0.5 size-4 shrink-0 text-danger" />
-              <span>Finish after the required date: {s!.late.map((l) => `${l.woNo} (${lateText(l.lateMinutes)})`).join(", ")}</span>
+              <span>Finish after the required date: {s!.late.map((l) => `${l.woNo} (${lateText(l.lateMinutes)}${l.requiredDate && l.requiredDate < localDay(new Date(r!.fromAt)) ? ", the date had already passed" : ""})`).join(", ")}</span>
             </p>
           )}
           <DataTable columns={opColumns()} rows={[...r!.operations].sort((a, b) => a.plannedStart.localeCompare(b.plannedStart))} rowKey={(o) => o.id} empty={<p className="px-4 py-6 text-center text-sm text-muted">Nothing could be planned.</p>} />

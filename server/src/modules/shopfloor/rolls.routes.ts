@@ -9,8 +9,8 @@ import { nextNumber } from "../../lib/numbering";
 import type { Tx } from "../../lib/prisma";
 import { D, isQtyInput, q, ZERO } from "../../lib/qty";
 import { userNames } from "../../lib/users";
-import { requirePermission } from "../../middleware/auth";
-import { requireUser } from "../../middleware/context";
+import { requireAnyPermission, requirePermission } from "../../middleware/auth";
+import { hasPermission, requireUser } from "../../middleware/context";
 import { recordAudit } from "../audit/audit.service";
 import { text } from "../masterdata/fields";
 import { checkLocationRef } from "../masterdata/references.routes";
@@ -134,7 +134,7 @@ export function rollRoutes(deps: Deps) {
     res.status(result.replayed ? 200 : 201).json(ok(result));
   });
 
-  r.post("/:id/split", MANAGE, async (req, res) => {
+  r.post("/:id/split", requirePermission("shopfloor.roll.split"), async (req, res) => {
     const a = actor(req);
     const { id } = params(req, idParam);
     const input = body(req, z.object({ parts: z.array(z.object({ qty: positive, location: text(60) })).min(2, "A split needs at least 2 rolls").max(50), note: text(500), clientTxnId: txnId }));
@@ -155,7 +155,7 @@ export function rollRoutes(deps: Deps) {
     res.status(result.replayed ? 200 : 201).json(ok(result));
   });
 
-  r.post("/merge", MANAGE, async (req, res) => {
+  r.post("/merge", requirePermission("shopfloor.roll.join"), async (req, res) => {
     const a = actor(req);
     const input = body(req, z.object({ rollIds: z.array(z.uuid()).min(2, "Choose at least 2 rolls").max(50), location: text(60), note: text(500), clientTxnId: txnId }));
     input.location = (await checkLocationRef(db, input.location)) ?? null;
@@ -175,10 +175,13 @@ export function rollRoutes(deps: Deps) {
     res.status(result.replayed ? 200 : 201).json(ok(result));
   });
 
-  r.post("/:id/action", MANAGE, async (req, res) => {
+  /** Each action has its own permission. */
+  const ACTION = { MOVE: "shopfloor.roll.move", HOLD: "shopfloor.roll.hold", RELEASE: "shopfloor.roll.release", USE: "shopfloor.roll.use" } as const;
+  r.post("/:id/action", requireAnyPermission(...Object.values(ACTION)), async (req, res) => {
     const a = actor(req);
     const { id } = params(req, idParam);
     const input = body(req, z.object({ action: z.enum(["MOVE", "HOLD", "RELEASE", "USE"]), location: text(60), note: text(500), clientTxnId: optionalTxnId }));
+    if (!hasPermission(a.user, ACTION[input.action])) throw errors.forbidden();
     if (input.action === "MOVE") input.location = (await checkLocationRef(db, input.location)) ?? null;
     await idempotentIf(db, a, input.clientTxnId, "ROLL_ACTION", async (tx) => {
       const [x] = await lockRolls(tx, [id]);

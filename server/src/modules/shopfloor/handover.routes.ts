@@ -200,7 +200,7 @@ export function handoverRoutes(deps: Deps) {
     res.status(201).json(ok({ id }));
   });
 
-  r.post("/:id/receive", RECORD, async (req, res) => {
+  r.post("/:id/receive", requirePermission("shopfloor.handover.receive"), async (req, res) => {
     const user = requireUser(req);
     const { id } = params(req, idParam);
     const { note, clientTxnId } = body(req, z.object({ note: text(500), clientTxnId: optionalTxnId }));

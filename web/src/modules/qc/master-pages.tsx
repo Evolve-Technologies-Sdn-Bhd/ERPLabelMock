@@ -69,7 +69,7 @@ export function DefectMasterPage() {
     { key: "for", header: "Used in", hideOnMobile: true, cell: (d) => [d.appliesIqc && "IQC", d.appliesOqc && "OQC", d.appliesProduction && "Production"].filter(Boolean).join(" · ") },
     { key: "found", header: "Findings", hideOnMobile: true, cell: (d) => <span className="tabular-nums">{d.findingCount}</span> },
     { key: "status", header: "Status", cell: (d) => <StatusBadge kind="record" value={d.status} /> },
-    ...toggleCol<DefectCode>(manage, setToggling),
+    ...toggleCol<DefectCode>(can("qc.defect.status"), setToggling),
   ];
   return (
     <>
@@ -78,7 +78,7 @@ export function DefectMasterPage() {
         description="Defects an inspector or operator can choose for IQC, OQC and production waste. A critical defect always fails the lot."
         crumbs={[{ label: "Master Data" }, { label: "Defect Master" }]}
         actions={
-          manage && (
+          can("qc.defect.create") && (
             <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setEditing("new")}>
               New defect
             </Button>
@@ -195,7 +195,7 @@ export function InspectionTemplatePage() {
     { key: "items", header: "Checks", cell: (t) => <span className="tabular-nums">{t.items.length}</span> },
     { key: "used", header: "Inspections", hideOnMobile: true, cell: (t) => <span className="tabular-nums">{t.inspectionCount}</span> },
     { key: "status", header: "Status", cell: (t) => <StatusBadge kind="record" value={t.status} /> },
-    ...toggleCol<InspectionTemplate>(manage, setToggling),
+    ...toggleCol<InspectionTemplate>(can("qc.template.status"), setToggling),
   ];
   return (
     <>
@@ -204,7 +204,7 @@ export function InspectionTemplatePage() {
         description="The checks an inspector fills in, and the set-up sheets of a process. A product category can have its own IQC template."
         crumbs={[{ label: "Master Data" }, { label: "Inspection Template" }]}
         actions={
-          manage && (
+          can("qc.template.create") && (
             <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setEditing("new")}>
               New template
             </Button>

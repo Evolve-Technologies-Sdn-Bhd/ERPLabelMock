@@ -176,7 +176,7 @@ export function qcRoutes(deps: Deps) {
     );
   });
 
-  r.post("/iqc", requirePermission("qc.iqc.inspect"), async (req, res) => {
+  r.post("/iqc", requirePermission("qc.iqc.checkin"), async (req, res) => {
     const input = body(
       req,
       z.object({
@@ -198,7 +198,7 @@ export function qcRoutes(deps: Deps) {
     res.status(201).json(ok({ id: insp.id, inspNo: insp.inspNo }));
   });
 
-  r.get("/oqc-candidates", requirePermission("qc.oqc.inspect"), async (req, res) => {
+  r.get("/oqc-candidates", requireAnyPermission("qc.oqc.checkin", "qc.oqc.skip"), async (req, res) => {
     const f = query(req, z.object({ q: z.string().trim().max(60).optional() }));
     const wos = await db.workOrder.findMany({
       where: { status: { in: ["IN_PROGRESS", "PARTIALLY_COMPLETED", "COMPLETED"] }, ...(f.q ? { OR: [{ woNo: { contains: f.q } }, { pjo: { pjoNo: { contains: f.q } } }] } : {}) },
@@ -215,7 +215,7 @@ export function qcRoutes(deps: Deps) {
     res.json(ok(rows.filter((x) => Number(x.availableQty) > 0)));
   });
 
-  r.post("/oqc", requirePermission("qc.oqc.inspect"), async (req, res) => {
+  r.post("/oqc", requirePermission("qc.oqc.checkin"), async (req, res) => {
     const input = body(req, z.object({ workOrderId: z.uuid({ message: "Choose the Job Order" }), qty, sampleSize: optQty, templateId: z.uuid().nullable().optional(), remarks: text(500), clientTxnId: optionalTxnId }));
     const insp = await idempotentIf(db, actor(req), input.clientTxnId, "OQC_CHECK_IN", (tx) => svc.checkInOqc(tx, actor(req), input, deps.now()).then(({ id, inspNo }) => ({ id, inspNo })));
     res.status(201).json(ok({ id: insp.id, inspNo: insp.inspNo }));
@@ -260,7 +260,7 @@ export function qcRoutes(deps: Deps) {
     res.json(ok(out));
   });
 
-  r.post("/inspections/:id/reinspect", requirePermission("qc.oqc.inspect"), async (req, res) => {
+  r.post("/inspections/:id/reinspect", requirePermission("qc.oqc.reinspect"), async (req, res) => {
     const { id } = params(req, idParam);
     const input = body(req, z.object({ qty: optQty, remarks: text(500) }));
     const next = await db.$transaction((tx) => svc.reinspect(tx, actor(req), id, input, deps.now()));
@@ -433,7 +433,7 @@ export function qcRoutes(deps: Deps) {
   });
 
   /** Mark labels printed. A label printed before needs qc.label.reprint and a reason. */
-  r.post("/labels/print", requireAnyPermission("qc.label.generate", "qc.label.reprint"), async (req, res) => {
+  r.post("/labels/print", requireAnyPermission("qc.label.print", "qc.label.reprint"), async (req, res) => {
     const user = requireUser(req);
     const input = body(req, z.object({ ids: z.array(z.uuid()).min(1).max(500), reason: text(255) }));
     const out = await db.$transaction(async (tx) => {
@@ -444,7 +444,7 @@ export function qcRoutes(deps: Deps) {
       if (reprints.length) {
         if (!hasPermission(user, "qc.label.reprint")) throw errors.forbidden("Reprinting needs the reprint permission.");
         if (!input.reason) throw errors.validation([{ path: "reason", message: "Give the reason for the reprint" }]);
-      } else if (!hasPermission(user, "qc.label.generate")) throw errors.forbidden();
+      } else if (!hasPermission(user, "qc.label.print")) throw errors.forbidden();
       const template = reprints.length ? await defaultShippingTemplate(tx) : null;
       const now = deps.now();
       await tx.shippingLabel.updateMany({ where: { id: { in: input.ids } }, data: { printCount: { increment: 1 }, lastPrintedAt: now } });
@@ -456,7 +456,7 @@ export function qcRoutes(deps: Deps) {
     res.json(ok(out));
   });
 
-  r.post("/labels/:id/void", requirePermission("qc.label.generate"), async (req, res) => {
+  r.post("/labels/:id/void", requirePermission("qc.label.void"), async (req, res) => {
     const { id } = params(req, idParam);
     const { reason } = body(req, z.object({ reason: z.string().trim().min(1, "Give the reason").max(255) }));
     await db.$transaction(async (tx) => {

@@ -106,7 +106,7 @@ export function MaterialRequestDetailPage() {
         crumbs={[{ label: "WMS" }, { label: "Material request", to: LIST }, { label: x.mrsNo }]}
         actions={
           <>
-            {open && missing && can("wms.stock.manage") && (
+            {open && missing && can("wms.request.check") && (
               <Button variant={checked ? "secondary" : "primary"} icon={<ClipboardCheck className="size-4" />} onClick={() => setDialog("check")}>
                 {checked ? "Check stock again" : "Check stock and book"}
               </Button>

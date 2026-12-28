@@ -71,7 +71,7 @@ describe("the MRS of a draft", () => {
     const lineId = (await request(mrsId)).lines[0].lineId;
     expect((await store.post(`/material/lines/${lineId}/issue`, { qty: 10, lotRef: "L1", clientTxnId: crypto.randomUUID() }).expect(422)).body.code).toBe("PJO_NOT_RELEASED");
     // The printed order has the category and the machine before the release.
-    expect((await planner.get(`/planning/production-job-orders/${pjoId}/sheet`).expect(200)).body.data.sheets[0].steps).toEqual([{ seq: 1, process: "Printing", category: "FLEXO", machines: ["FX-01"] }]);
+    expect((await planner.get(`/planning/production-job-orders/${pjoId}/sheet`).expect(200)).body.data.sheets[0].steps).toEqual([{ seq: 1, process: "Printing", category: "FLEXO", available: ["FX-01", "FX-02"], assigned: ["FX-01"] }]);
     // The same MRS goes to the job at release.
     await release(pjoId, { materialReason: "The rest is on order" }).expect(200);
     expect((await read(pjoId)).material.mrs.map((m: { id: string }) => m.id)).toEqual([mrsId]);
@@ -172,5 +172,20 @@ describe("release without material", () => {
     const now = await read(id);
     expect(now.startDate).toBeNull();
     expect(new Date(now.plan.start).getTime()).toBeLessThan(dayRange(day).start.getTime());
+  });
+});
+
+describe("the pick list", () => {
+  it("has the material of a draft with the lots booked for it, marked as not to issue yet", async () => {
+    const id = await order(await label());
+    const p = await read(id);
+    await stock("L1", 50);
+    await stock("L2", 100);
+    expect(await checkStock(p.material.mrs[0].id)).toBe("READY");
+    const list = (await store.get("/material/requisitions/pick-list").expect(200)).body.data;
+    const lots = [{ lotRef: "L1", qty: "50" }, { lotRef: "L2", qty: "30" }];
+    expect(list.materials).toMatchObject([{ materialCode: "PP-80", toPick: "80", later: "80" }]);
+    expect(list.lines).toMatchObject([{ jobNo: p.pjoNo, hold: "NOT_RELEASED", toPick: "80" }]);
+    for (const x of [list.materials[0], list.lines[0]]) expect([...x.lots].sort((a, b) => a.lotRef.localeCompare(b.lotRef))).toEqual(lots);
   });
 });

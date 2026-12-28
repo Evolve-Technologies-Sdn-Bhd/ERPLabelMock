@@ -30,8 +30,10 @@ const ACCENTS: { id: Accent; label: string; cls: string }[] = [
 ];
 
 export function DocumentTemplatesPage() {
-  const { session } = useAuth();
+  const { session, can } = useAuth();
   const toast = useToast();
+  const letterheadButton = can("system.documents.letterhead");
+  const canCreate = can("system.documents.create");
   const [params, setParams] = useSearchParams();
   const type = (DOC_TYPES.find((d) => d.type === params.get("type"))?.type ?? "PJO") as DocType;
   const all = useDocumentTemplates();
@@ -94,12 +96,14 @@ export function DocumentTemplatesPage() {
         title="Document Templates"
         description="How each printed document looks. The Print buttons use the default template."
         actions={
-          <Button icon={<Building2 className="size-4" />} onClick={() => setShowLetterhead(true)}>
-            Company letterhead
-          </Button>
+          letterheadButton && (
+            <Button icon={<Building2 className="size-4" />} onClick={() => setShowLetterhead(true)}>
+              Company letterhead
+            </Button>
+          )
         }
       />
-      {!letterhead.isPending && !letterhead.data && (
+      {letterheadButton && !letterhead.isPending && !letterhead.data && (
         <p className="mb-4 rounded-lg border border-warning/40 bg-warning-soft px-4 py-2.5 text-sm text-warning">
           The company letterhead (name, address, logo) is not set yet. Documents show a placeholder until you{" "}
           <button className="font-semibold underline" onClick={() => setShowLetterhead(true)}>
@@ -144,9 +148,11 @@ export function DocumentTemplatesPage() {
                   </Select>
                 )}
               </Field>
-              <Button icon={<Plus className="size-4" />} onClick={() => setCreating({ code: "", name: "" })}>
-                New
-              </Button>
+              {canCreate && (
+                <Button icon={<Plus className="size-4" />} onClick={() => setCreating({ code: "", name: "" })}>
+                  New
+                </Button>
+              )}
             </div>
             {selected && (
               <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -159,13 +165,13 @@ export function DocumentTemplatesPage() {
                 {selected.isDefault ? (
                   <Badge tone="success">Default for printing</Badge>
                 ) : (
-                  selected.status === "ACTIVE" && (
+                  selected.status === "ACTIVE" && can("system.documents.default") && (
                     <Button size="sm" icon={<Star className="size-3.5" />} loading={makeDefault.isPending} onClick={() => makeDefault.mutate(selected.id, { onSuccess: () => toast.success(`${selected.name} is now the default.`), onError: fail })}>
                       Make default
                     </Button>
                   )
                 )}
-                {!selected.isDefault && (
+                {!selected.isDefault && can("system.documents.status") && (
                   <Button size="sm" variant="ghost" loading={setStatus.isPending} onClick={() => setStatus.mutate({ id: selected.id, status: selected.status === "ACTIVE" ? "INACTIVE" : "ACTIVE" }, { onError: fail })}>
                     {selected.status === "ACTIVE" ? "Deactivate" : "Activate"}
                   </Button>
@@ -187,7 +193,7 @@ export function DocumentTemplatesPage() {
             />
             <div className="mt-4 space-y-4">
               {tab === "page" && <PageTab draft={draft} set={set} />}
-              {tab === "header" && <HeaderTab draft={draft} set={set} hasPicture={!!letterhead.data?.letterhead} onLetterhead={() => setShowLetterhead(true)} />}
+              {tab === "header" && <HeaderTab draft={draft} set={set} hasPicture={!!letterhead.data?.letterhead} onLetterhead={letterheadButton ? () => setShowLetterhead(true) : undefined} />}
               {tab === "content" && <ContentTab type={type} draft={draft} setDraft={setDraft} set={set} />}
               {tab === "footer" && <FooterTab draft={draft} setDraft={setDraft} set={set} />}
             </div>
@@ -203,7 +209,7 @@ export function DocumentTemplatesPage() {
               variant="primary"
               icon={<Check className="size-4" />}
               loading={save.isPending}
-              disabled={selected ? !dirty && name === selected.name : false}
+              disabled={selected ? !can("system.documents.manage") || (!dirty && name === selected.name) : !canCreate}
               onClick={() => {
                 setError(null);
                 save.mutate(undefined, { onSuccess: (t) => (toast.success("Template saved."), pick({ id: t.id })), onError: fail });
@@ -321,7 +327,7 @@ function PageTab({ draft, set }: { draft: DocLayout; set: SetFn }) {
   );
 }
 
-function HeaderTab({ draft, set, hasPicture, onLetterhead }: { draft: DocLayout; set: SetFn; hasPicture: boolean; onLetterhead: () => void }) {
+function HeaderTab({ draft, set, hasPicture, onLetterhead }: { draft: DocLayout; set: SetFn; hasPicture: boolean; onLetterhead?: () => void }) {
   const h = draft.header;
   const toggle = (k: keyof DocLayout["header"], label: string) => <Checkbox label={label} checked={!!h[k]} onChange={(e) => set("header", { [k]: e.target.checked } as Partial<DocLayout["header"]>)} />;
   return (
@@ -365,9 +371,9 @@ function HeaderTab({ draft, set, hasPicture, onLetterhead }: { draft: DocLayout;
             )}
           </Field>
         </div>
-        <button className="text-sm text-primary hover:underline" onClick={onLetterhead}>
+        {onLetterhead && <button className="text-sm text-primary hover:underline" onClick={onLetterhead}>
           {hasPicture ? "Change the letterhead picture and company details" : "Upload a letterhead (PNG), or edit company name, address and logo"}
-        </button>
+        </button>}
       </Group>
       <Group title="Extra text">
         <Field label="Text under the header" hint="e.g. customer instructions, ISO reference">

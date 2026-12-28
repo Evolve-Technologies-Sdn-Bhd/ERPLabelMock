@@ -15,15 +15,15 @@ import { toolState } from "./print-tools.routes";
 /** The permission of each master's page and the audit entities it shows (keys = page ids in the web menu). */
 const MASTERS: { page: string; permission: string; entities: string[] }[] = [
   { page: "product-master", permission: "core.product.view", entities: ["material"] },
-  { page: "part-group-master", permission: "core.product.view", entities: ["part_group"] },
-  { page: "part-category-master", permission: "core.product.view", entities: ["part_category"] },
+  { page: "part-group-master", permission: "core.partgroup.view", entities: ["part_group"] },
+  { page: "part-category-master", permission: "core.partcategory.view", entities: ["part_category"] },
   { page: "unit-of-measure", permission: "core.unit.view", entities: ["uom"] },
   { page: "epc", permission: "planning.epc.view", entities: ["epc_tag"] },
   { page: "print-tool-master", permission: "core.tooling.view", entities: ["print_tool"] },
   { page: "process", permission: "core.process.view", entities: ["process"] },
   { page: "routine-master", permission: "shopfloor.routine.view", entities: ["routine"] },
   { page: "machine", permission: "core.machine.view", entities: ["machine"] },
-  { page: "machine-category", permission: "core.machine.view", entities: ["machine_category"] },
+  { page: "machine-category", permission: "core.machinecategory.view", entities: ["machine_category"] },
   { page: "handheld-device", permission: "core.device.view", entities: ["handheld_device"] },
   { page: "shift-calendar", permission: "core.calendar.view", entities: ["shift", "plant_calendar_day"] },
   { page: "defect-master", permission: "qc.defect.view", entities: ["defect_code"] },

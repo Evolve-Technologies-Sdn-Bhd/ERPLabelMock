@@ -300,7 +300,7 @@ export function NewPartJourney() {
           </span>
           <div className="flex-1" />
           {step === "review" ? (
-            <Button variant="primary" loading={busy} disabled={!can("bom.material.manage")} onClick={() => void create()}>
+            <Button variant="primary" loading={busy} disabled={!can("bom.material.create")} onClick={() => void create()}>
               Create material
             </Button>
           ) : (

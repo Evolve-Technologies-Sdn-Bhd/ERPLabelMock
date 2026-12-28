@@ -274,7 +274,6 @@ export function NcrDetailPage({ id: given }: { id?: string } = {}) {
   if (found.error) return <ErrorState error={found.error} onRetry={() => void found.refetch()} />;
   const n = found.data;
   const open = n.status === "OPEN" || n.status === "ACTION";
-  const manage = open && can("qc.ncr.manage");
   const close = () => setDialog(null);
   const inspection = n.qcInspection ? { no: n.qcInspection.inspNo, to: `/qc/${n.qcInspection.type.toLowerCase()}-check-in-out/${n.qcInspection.id}` } : n.processInspection ? { no: n.processInspection.inspNo, to: `/qc/in-process-inspection/${n.processInspection.id}` } : null;
   return (
@@ -285,8 +284,8 @@ export function NcrDetailPage({ id: given }: { id?: string } = {}) {
         crumbs={[{ label: "QC" }, { label: "NCR / CAPA", to: "/qc/ncr" }, { label: n.ncrNo }]}
         actions={
           <>
-            {manage && <Button onClick={() => setDialog({ kind: "edit" })}>Edit</Button>}
-            {open && can("qc.ncr.close") && <Button onClick={() => setDialog({ kind: "cancel" })}>Cancel NCR</Button>}
+            {open && can("qc.ncr.edit") && <Button onClick={() => setDialog({ kind: "edit" })}>Edit</Button>}
+            {open && can("qc.ncr.cancel") && <Button onClick={() => setDialog({ kind: "cancel" })}>Cancel NCR</Button>}
             {open && can("qc.ncr.close") && (
               <Button variant="primary" onClick={() => setDialog({ kind: "close" })}>
                 Close NCR
@@ -339,7 +338,7 @@ export function NcrDetailPage({ id: given }: { id?: string } = {}) {
         <Card
           title="Actions"
           actions={
-            manage && (
+            open && can("qc.ncr.action") && (
               <Button size="sm" icon={<Plus className="size-4" />} onClick={() => setDialog({ kind: "action" })}>
                 Add action
               </Button>
@@ -362,7 +361,7 @@ export function NcrDetailPage({ id: given }: { id?: string } = {}) {
                       {formatDateTime(a.completedAt)}, {a.completedBy}: {a.completionNote}
                     </p>
                   )}
-                  {open && !a.completedAt && (can("qc.ncr.manage") || a.ownerId === session?.user.id) && (
+                  {open && !a.completedAt && (can("qc.ncr.action.any") || a.ownerId === session?.user.id) && (
                     <Button size="sm" onClick={() => setDialog({ kind: "done", action: a })}>
                       Mark as done
                     </Button>

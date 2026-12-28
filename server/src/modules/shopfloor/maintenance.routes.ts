@@ -58,7 +58,7 @@ export function maintenanceRoutes(deps: Deps) {
       return { id: p.id, machine: p.machine, title: p.title, intervalDays: p.intervalDays, intervalHours: p.intervalHours, runHours, checklist: p.checklist, status: p.status, nextDueDate: dateColumnKey(nextDueDate), due: p.status === "ACTIVE" && (hoursDue || dateColumnKey(nextDueDate) <= today), openOrder: orders[0] ?? null };
     })));
   });
-  r.post("/plans", MANAGE, async (req, res) => {
+  r.post("/plans", requirePermission("shopfloor.maintenance.create"), async (req, res) => {
     const user = requireUser(req);
     const input = body(req, z.object({ machineId: z.uuid({ message: "Choose the machine" }), ...planShape }));
     const id = await db.$transaction(async (tx) => {
@@ -86,7 +86,7 @@ export function maintenanceRoutes(deps: Deps) {
     });
     res.json(ok({ id }));
   });
-  r.put("/plans/:id/status", MANAGE, async (req, res) => {
+  r.put("/plans/:id/status", requirePermission("shopfloor.maintenance.status"), async (req, res) => {
     const user = requireUser(req);
     const { id } = params(req, idParam);
     const { status } = body(req, statusSchema);
@@ -170,7 +170,7 @@ export function maintenanceRoutes(deps: Deps) {
   r.get("/orders/:id", VIEW, async (req, res) => res.json(ok(await detail(params(req, idParam).id))));
 
   /** From a plan (title, checklist and date come from it), or corrective for a machine. */
-  r.post("/orders", MANAGE, async (req, res) => {
+  r.post("/orders", requirePermission("shopfloor.maintenance.order"), async (req, res) => {
     const a = actor(req);
     const input = body(req, z.union([z.object({ planId: z.uuid(), assigneeId: userId }), z.object({ machineId: z.uuid({ message: "Choose the machine" }), title, description: text(1000), dueDate: day, checklist: checklist.default([]), assigneeId: userId })]));
     const plans = "planId" in input ? await db.maintenancePlan.findMany({ where: { id: input.planId } }) : [];
@@ -217,7 +217,7 @@ export function maintenanceRoutes(deps: Deps) {
     res.json(ok(await detail(id)));
   });
 
-  r.post("/orders/:id/finish", PERFORM, async (req, res) => {
+  r.post("/orders/:id/finish", requirePermission("shopfloor.maintenance.finish"), async (req, res) => {
     const a = actor(req);
     const { id } = params(req, idParam);
     const input = body(
@@ -242,7 +242,7 @@ export function maintenanceRoutes(deps: Deps) {
     res.json(ok(await detail(id)));
   });
 
-  r.post("/orders/:id/cancel", MANAGE, async (req, res) => {
+  r.post("/orders/:id/cancel", requirePermission("shopfloor.maintenance.cancel"), async (req, res) => {
     const a = actor(req);
     const { id } = params(req, idParam);
     const { reason } = body(req, z.object({ reason: z.string().trim().min(1, "Give the reason").max(500) }));

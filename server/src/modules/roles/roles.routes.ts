@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { Deps } from "../../deps";
 import { errors } from "../../lib/errors";
 import { body, idParam, ok, params } from "../../lib/http";
-import { requirePermission } from "../../middleware/auth";
+import { requireAnyPermission, requirePermission } from "../../middleware/auth";
 import { requireUser } from "../../middleware/context";
 import { recordAudit } from "../audit/audit.service";
 import { missingForGrant } from "../access/access.service";
@@ -84,7 +84,7 @@ export function roleRoutes(deps: Deps) {
     res.json(ok(await load(id)));
   });
 
-  r.post("/", requirePermission("system.roles.manage"), async (req, res) => {
+  r.post("/", requirePermission("system.roles.create"), async (req, res) => {
     const actor = requireUser(req);
     const input = body(req, createSchema);
     const missing = missingForGrant(actor.permissions, input.permissions);
@@ -109,10 +109,13 @@ export function roleRoutes(deps: Deps) {
     res.status(201).json(ok(await load(role.id)));
   });
 
-  r.patch("/:id", requirePermission("system.roles.manage"), async (req, res) => {
+  r.patch("/:id", requireAnyPermission("system.roles.manage", "system.roles.status"), async (req, res) => {
     const actor = requireUser(req);
     const { id } = params(req, idParam);
     const input = body(req, updateSchema);
+    const { isActive, ...edit } = input;
+    if (isActive !== undefined && !actor.permissions.has("system.roles.status")) throw errors.forbidden("You can't activate or deactivate a role.");
+    if (Object.values(edit).some((v) => v !== undefined) && !actor.permissions.has("system.roles.manage")) throw errors.forbidden();
     await db.$transaction(async (tx) => {
       const before = await tx.role.findUnique({ where: { id }, include: { permissions: true } });
       if (!before) throw errors.notFound("Role");

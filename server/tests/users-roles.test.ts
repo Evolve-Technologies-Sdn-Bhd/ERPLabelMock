@@ -63,7 +63,7 @@ describe("users", () => {
     // a non-admin with user-management rights via a custom role
     const roleId = (
       await t.db.role.create({
-        data: { code: "USER_ADMIN", name: "User admin", permissions: { create: [{ permissionKey: "system.users.view" }, { permissionKey: "system.users.manage" }] } },
+        data: { code: "USER_ADMIN", name: "User admin", permissions: { create: [{ permissionKey: "system.users.view" }, { permissionKey: "system.users.status" }] } },
       })
     ).id;
     await t.createUser("useradmin");
@@ -77,7 +77,7 @@ describe("users", () => {
     await t.createAdmin();
     const roleId = (
       await t.db.role.create({
-        data: { code: "USER_ADMIN", name: "User admin", permissions: { create: [{ permissionKey: "system.users.view" }, { permissionKey: "system.users.manage" }] } },
+        data: { code: "USER_ADMIN", name: "User admin", permissions: { create: [{ permissionKey: "system.users.view" }, { permissionKey: "system.users.create" }, { permissionKey: "system.users.roles" }] } },
       })
     ).id;
     const ua = await t.createUser("useradmin");
@@ -244,7 +244,7 @@ describe("reference data", () => {
   it("lets one master be maintained without the others", async () => {
     await t.createAdmin();
     const admin = await t.login("admin");
-    await admin.post("/roles", { code: "CUST", name: "Customer clerk", permissions: ["core.customer.view", "core.customer.manage"] }).expect(201);
+    await admin.post("/roles", { code: "CUST", name: "Customer clerk", permissions: ["core.customer.view", "core.customer.create"] }).expect(201);
     await t.createUser("clerk", ["CUST"]);
     const clerk = await t.login("clerk");
     await clerk.post("/master-data/customers", { code: "C1", name: "Customer one" }).expect(201);
@@ -253,6 +253,45 @@ describe("reference data", () => {
     await clerk.get("/planning/shifts").expect(403);
     const overview = await clerk.get("/master-data/overview").expect(200);
     expect(JSON.stringify(overview.body.data)).not.toContain("shift-calendar");
+  });
+
+  it("gives a split action to the roles that hold the older one, also through a key that is new itself", async () => {
+    await t.createAdmin();
+    const { syncReferenceData } = await import("../src/database/reference");
+    const { PERMISSIONS } = await import("../src/modules/access/catalog");
+    const byKey = new Map(PERMISSIONS.map((p) => [p.key, p]));
+    for (const p of PERMISSIONS) if (p.from && byKey.has(p.from)) expect(byKey.get(p.from)!.from, p.key).not.toBe(p.key);
+    // As before the split: Create, Edit and Release of an order were two keys.
+    const split = ["planning.pjo.edit", "planning.pjo.machine", "planning.pjo.cancel", "sales.order.send", "shopfloor.roll.hold"];
+    await t.db.rolePermission.deleteMany({ where: { permissionKey: { in: split } } });
+    await t.db.permission.deleteMany({ where: { key: { in: split } } });
+    const role = await t.db.role.create({ data: { code: "OLD", name: "Old role", permissions: { create: ["planning.pjo.release", "sales.order.manage"].map((permissionKey) => ({ permissionKey })) } } });
+    await syncReferenceData(t.db);
+    const now = (await t.db.rolePermission.findMany({ where: { roleId: role.id } })).map((p) => p.permissionKey);
+    expect(now).toEqual(expect.arrayContaining(["planning.pjo.release", "planning.pjo.machine", "planning.pjo.cancel", "sales.order.manage", "sales.order.send"]));
+    expect(now).not.toContain("shopfloor.roll.hold");
+    expect(await syncReferenceData(t.db)).toMatchObject({ grantsAdded: 0 });
+  });
+
+  it("allows one action without the others of the same page", async () => {
+    await t.createAdmin();
+    const admin = await t.login("admin");
+    const unit = (await admin.post("/master-data/customers", { code: "C1", name: "Customer one" }).expect(201)).body.data;
+    await admin.post("/roles", { code: "EDITOR", name: "Customer editor", permissions: ["core.customer.view", "core.customer.manage"] }).expect(201);
+    await t.createUser("editor", ["EDITOR"]);
+    const editor = await t.login("editor");
+    await editor.patch(`/master-data/customers/${unit.id}`, { name: "Customer 1" }).expect(200);
+    await editor.post("/master-data/customers", { code: "C2", name: "Customer two" }).expect(403);
+    await editor.put(`/master-data/customers/${unit.id}/status`, { status: "INACTIVE" }).expect(403);
+
+    // Roles: edit, create and deactivate are three boxes.
+    const target = await t.roleId("EDITOR");
+    await admin.post("/roles", { code: "ROLE_EDIT", name: "Role editor", permissions: ["system.roles.view", "system.roles.manage"] }).expect(201);
+    await t.createUser("roleedit", ["ROLE_EDIT"]);
+    const re = await t.login("roleedit");
+    await re.patch(`/roles/${target}`, { name: "Customer editors" }).expect(200);
+    await re.patch(`/roles/${target}`, { isActive: false }).expect(403);
+    await re.post("/roles", { code: "NEW", name: "New" }).expect(403);
   });
 
   it("numbers documents per sequence, restarting yearly sequences each year", async () => {

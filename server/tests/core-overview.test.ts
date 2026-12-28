@@ -89,7 +89,7 @@ describe("core overview", () => {
     const op = await t.login("op1");
     const d = (await op.get("/master-data/overview").expect(200)).body.data;
     const pages = d.masters.map((m: { page: string }) => m.page);
-    expect(pages).toEqual(["product-master", "part-group-master", "part-category-master", "supplier-master"]);
+    expect(pages).toEqual(["product-master", "supplier-master"]);
     expect(d.attention.every((a: Item) => pages.includes(a.page))).toBe(true);
     expect(d.changes.map((c: { page: string }) => c.page)).toEqual(["supplier-master"]);
 

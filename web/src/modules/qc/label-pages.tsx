@@ -312,7 +312,7 @@ function LabelsTab() {
       cell: (l) => (l.printCount ? <span className="text-xs">×{l.printCount} · {formatDateTime(l.lastPrintedAt)}</span> : <span className="text-xs text-muted">Not yet</span>),
     },
     { key: "status", header: "Status", cell: (l) => (l.status === "VOID" ? <Badge tone="neutral" >Void</Badge> : <Badge tone={l.printCount ? "success" : "warning"}>{l.printCount ? "Printed" : "To print"}</Badge>) },
-    ...(can("qc.label.generate")
+    ...(can("qc.label.void")
       ? [
           {
             key: "actions",
@@ -371,7 +371,7 @@ function LabelsTab() {
               ))}
             </Select>
             <div className="flex-1" />
-            <Button variant="primary" icon={<Printer className="size-4" />} disabled={!selected.length} onClick={() => setPrinting(selected)}>
+            <Button variant="primary" icon={<Printer className="size-4" />} disabled={!selected.length || !(can("qc.label.print") || can("qc.label.reprint"))} onClick={() => setPrinting(selected)}>
               Print {selected.length ? `(${selected.length})` : ""}
             </Button>
           </>
@@ -430,7 +430,7 @@ export function PrintDialog({ ids, onClose }: { ids: string[]; onClose: () => vo
       footer={
         <>
           <Button onClick={onClose}>Close</Button>
-          <Button variant="primary" icon={<Printer className="size-4" />} onClick={print} loading={mark.isPending} disabled={rows.length < ids.length || reprint && (!can("qc.label.reprint") || !reason.trim())}>
+          <Button variant="primary" icon={<Printer className="size-4" />} onClick={print} loading={mark.isPending} disabled={rows.length < ids.length || (reprint ? !can("qc.label.reprint") || !reason.trim() : !can("qc.label.print"))}>
             {reprint ? "Reprint" : "Print"}
           </Button>
         </>

@@ -30,7 +30,7 @@ interface Delegate {
 interface MasterDef {
   path: string;
   /** Permission to add and edit. */
-  manage: string;
+  permission: string;
   /** Prisma model accessor on a transaction / client. */
   model: (db: Tx) => unknown;
   label: string;
@@ -75,7 +75,6 @@ const VIEW = requireAnyPermission(
   "qc.iqc.view",
   "qc.oqc.view",
 );
-const MANAGE_WAREHOUSE = requirePermission("core.warehouse.manage");
 
 export const UOM_KINDS = ["COUNT", "LENGTH", "AREA", "WEIGHT", "VOLUME", "PACK"] as const;
 export const WAREHOUSE_KINDS = ["RAW_MATERIAL", "WIP", "FINISHED_GOODS", "QUARANTINE", "OTHER"] as const;
@@ -83,7 +82,7 @@ export const WAREHOUSE_KINDS = ["RAW_MATERIAL", "WIP", "FINISHED_GOODS", "QUARAN
 const MASTERS: MasterDef[] = [
   {
     path: "uoms",
-    manage: "core.unit.manage",
+    permission: "core.unit",
     model: (db) => db.unitOfMeasure,
     label: "Unit",
     entity: "uom",
@@ -99,7 +98,7 @@ const MASTERS: MasterDef[] = [
   },
   {
     path: "customers",
-    manage: "core.customer.manage",
+    permission: "core.customer",
     model: (db) => db.customer,
     label: "Customer",
     entity: "customer",
@@ -132,7 +131,7 @@ const MASTERS: MasterDef[] = [
   },
   {
     path: "end-users",
-    manage: "core.enduser.manage",
+    permission: "core.enduser",
     model: (db) => db.endUser,
     label: "End user",
     entity: "end_user",
@@ -159,7 +158,7 @@ const MASTERS: MasterDef[] = [
   },
   {
     path: "suppliers",
-    manage: "core.supplier.manage",
+    permission: "core.supplier",
     model: (db) => db.supplier,
     label: "Supplier",
     entity: "supplier",
@@ -180,7 +179,7 @@ const MASTERS: MasterDef[] = [
   },
   {
     path: "warehouses",
-    manage: "core.warehouse.manage",
+    permission: "core.warehouse",
     model: (db) => db.warehouse,
     label: "Warehouse",
     entity: "warehouse",
@@ -201,7 +200,7 @@ export function referenceRoutes(deps: Deps) {
   const { db } = deps;
 
   for (const m of MASTERS) {
-    const manage = requirePermission(m.manage);
+    const may = (action: "create" | "manage" | "status") => requirePermission(`${m.permission}.${action}`);
     const of = (x: Tx) => m.model(x) as Delegate;
     const view = (row: Row) => (m.view ? m.view(row) : row);
     const toData = (input: Record<string, unknown>) => (m.toData ? m.toData(input) : input);
@@ -216,7 +215,7 @@ export function referenceRoutes(deps: Deps) {
       res.json(ok(rows.map(view)));
     });
 
-    r.post(`/${m.path}`, manage, async (req, res) => {
+    r.post(`/${m.path}`, may("create"), async (req, res) => {
       const user = requireUser(req);
       const input = body(req, m.create) as Record<string, unknown> & { code: string };
       const row = await db.$transaction(async (tx) => {
@@ -230,7 +229,7 @@ export function referenceRoutes(deps: Deps) {
       res.status(201).json(ok(view(row!)));
     });
 
-    r.patch(`/${m.path}/:id`, manage, async (req, res) => {
+    r.patch(`/${m.path}/:id`, may("manage"), async (req, res) => {
       const user = requireUser(req);
       const { id } = params(req, idParam);
       const input = changes(req, m.create.omit({ code: true }).partial()) as Record<string, unknown>;
@@ -249,7 +248,7 @@ export function referenceRoutes(deps: Deps) {
       res.json(ok(view(row!)));
     });
 
-    r.put(`/${m.path}/:id/status`, manage, async (req, res) => {
+    r.put(`/${m.path}/:id/status`, may("status"), async (req, res) => {
       const user = requireUser(req);
       const { id } = params(req, idParam);
       const { status } = body(req, statusSchema);
@@ -272,7 +271,7 @@ export function referenceRoutes(deps: Deps) {
 
   // ----- Storage locations (inside a warehouse) --------------------------------
   const locationSchema = z.object({ code: code(30, "location code"), description: text(120) });
-  r.post("/warehouses/:id/locations", MANAGE_WAREHOUSE, async (req, res) => {
+  r.post("/warehouses/:id/locations", requirePermission("core.warehouse.location.add"), async (req, res) => {
     const user = requireUser(req);
     const { id } = params(req, idParam);
     const input = body(req, locationSchema);
@@ -289,7 +288,7 @@ export function referenceRoutes(deps: Deps) {
     });
     res.status(201).json(ok(row));
   });
-  r.patch("/locations/:id", MANAGE_WAREHOUSE, async (req, res) => {
+  r.patch("/locations/:id", requirePermission("core.warehouse.location.edit"), async (req, res) => {
     const { id } = params(req, idParam);
     const input = changes(req, locationSchema.omit({ code: true }).extend({ status: z.enum(["ACTIVE", "INACTIVE"]).optional() }));
     const row = await db.$transaction(async (tx) => {

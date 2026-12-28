@@ -72,7 +72,7 @@ export function DocumentPrintDialog({ type, id, onClose }: { type: DocType; id: 
       description="Preview with the document template. Print sends it to any printer (or Save as PDF); Download PDF saves the same pages as a file."
       footer={
         <>
-          {can("system.documents.manage") && (
+          {can("system.documents.view") && (
             <Link to={`/system/document-templates?type=${type}${chosen ? `&id=${chosen.id}` : ""}`} className="mr-auto inline-flex items-center gap-1.5 text-sm text-primary hover:underline">
               <Settings2 className="size-4" /> Design this template
             </Link>

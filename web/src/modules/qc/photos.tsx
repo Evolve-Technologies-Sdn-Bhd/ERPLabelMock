@@ -17,7 +17,7 @@ interface Photo {
   createdBy: string | null;
 }
 
-const ADD_KEYS = ["qc.iqc.inspect", "qc.oqc.inspect", "qc.ipqc.inspect", "qc.ncr.manage"];
+const ADD_KEYS = ["qc.iqc.inspect", "qc.oqc.inspect", "qc.ipqc.inspect", "qc.ncr.manage", "qc.ncr.edit"];
 
 /** Upload photos taken now (camera on a phone / handheld) and attach them to the record. */
 export async function attachPhotos(target: PhotoTarget, files: File[], note?: string) {

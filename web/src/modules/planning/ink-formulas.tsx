@@ -3,6 +3,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { DataTable, type Column } from "@/components/common";
 import { ColourField, FormDialog, type Picked } from "@/components/forms";
+import { useAuth } from "@/stores/auth";
 import { StatusBadge } from "@/components/status";
 import { Button, Field, Input, Textarea } from "@/components/ui";
 import { api, qs } from "@/lib/api";
@@ -24,7 +25,8 @@ export interface Formula {
 }
 export const useFormulas = (status?: "ACTIVE") => useQuery({ queryKey: ["ink", "formulas", status ?? ""], queryFn: () => api.get<Formula[]>(`/ink/formulas${qs({ status })}`) });
 
-export function Formulas({ manage, adding, onClose }: { manage: boolean; adding: boolean; onClose: () => void }) {
+export function Formulas({ adding, onClose }: { adding: boolean; onClose: () => void }) {
+  const { can } = useAuth();
   const list = useFormulas();
   const [editing, setEditing] = useState<Formula | null>(null);
   const [toggling, setToggling] = useState<Formula | null>(null);
@@ -43,7 +45,7 @@ export function Formulas({ manage, adding, onClose }: { manage: boolean; adding:
     { key: "lines", header: "Components", mobile: "row", cell: (f) => <span className="text-sm">{f.lines.map((l) => `${l.material.description} ${formatQty(l.sharePct)}%`).join(", ")}</span> },
     { key: "used", header: "Batches", hideOnMobile: true, className: "text-right tabular-nums", cell: (f) => formatQty(f.batchCount) },
     { key: "status", header: "Status", cell: (f) => <StatusBadge kind="record" value={f.status} /> },
-    ...(manage
+    ...(can("planning.ink.formula.status")
       ? [
           {
             key: "actions",
@@ -62,7 +64,7 @@ export function Formulas({ manage, adding, onClose }: { manage: boolean; adding:
   ];
   return (
     <>
-      <DataTable tools columns={columns} rows={list.data} rowKey={(f) => f.id} loading={list.isPending} error={list.error} onRetry={() => void list.refetch()} onRowClick={manage ? setEditing : undefined} empty={<p className="px-4 py-12 text-center text-sm text-muted">No ink formulas yet. A formula fills in the components when you mix a batch.</p>} />
+      <DataTable tools columns={columns} rows={list.data} rowKey={(f) => f.id} loading={list.isPending} error={list.error} onRetry={() => void list.refetch()} onRowClick={can("planning.ink.formula.edit") ? setEditing : undefined} empty={<p className="px-4 py-12 text-center text-sm text-muted">No ink formulas yet. A formula fills in the components when you mix a batch.</p>} />
       {(adding || editing) && (
         <FormulaDialog
           formula={editing}

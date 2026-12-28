@@ -171,12 +171,16 @@ its server tests run in four parts, each with its own MySQL, so they need nothin
 - **Production Order sheet (2026-12-24, user request):** the PJO prints as the customer's own form (`DocTypeDef.sheet`, serif, letterhead
   picture, no footer): `productionOrder()` in `documents/data.ts`, content only from `productionSheet()` (`planning/production-sheet.ts`,
   `GET …/production-job-orders/:id/sheet`). **One barcode = the job no.**, at the right end of the title row, title far left (2026-12-28, user request), never one per process; a draft prints the same from its Master Card.
-  Steps are numbered in tens, in one column; machine = assigned, else planned, else the card's default machines; pick list = calculated need rounded up
+  Steps are numbered in tens, in one column; columns Available Machine (`available` of `pjoMachines()`: ticked on the card, else every machine of the category) and Assigned Machine (assigned, else planned, else blank; 2026-12-28, user request); pick list = calculated need rounded up
   (packs to one decimal); an entry without data stays blank. `orderType` / `soItemRemark` (PJO) and Customer Master `area` are only printed.
   `server/tests/production-order-sheet.test.ts`.
 - **Material Requisition Sheet (2026-12-28, user request):** a formal form on one A4 portrait page (`DocTypeDef.formal`): look of the Production
   Order sheet (serif, black rules), title left and MRS barcode right under the letterhead, details as lines, boxes to sign (`Signatures boxed`).
   Up to about 17 material lines fit one page with the letterhead picture; more continue on a next page, never cut off.
+- **Material Pick List (2026-12-28, user request):** one document for the store from every MRS the filtered MRS list matches (all its pages, any Job Order): total to pick per
+  Material Code and unit, then each MRS line it is for (`MRS_PICK_LIST`, `planning/pick-list.ts`, `GET /material/requisitions/pick-list` with the filters of the list, `mrsWhere()`).
+  To pick = still to issue; a Material Code filter also leaves out the other materials of those MRS; a draft order or a job on hold is on it, marked, because nothing can be issued to it yet. Reads only: it books, issues and stores nothing.
+  More than 500 MRS is refused, never cut off. `server/tests/pick-list.test.ts`.
 - **Labels (2026-12-09, user request):** shipping, machine and Job Order labels all
   print through a label template of their type (System › Label Templates): fields,
   order, caption, size, barcode, company / logo, title, bottom line; one default per
@@ -484,7 +488,9 @@ its server tests run in four parts, each with its own MySQL, so they need nothin
   catalog + role templates; `db:seed` grants new keys to template roles once.
   Never let an actor grant permissions they lack (`missingForGrant`).
   **Role setup (2026-12-28, user request):** the editor shows the catalog as it stands: a tab per menu (`module`), a row per page (`area`, its name on screen),
-  tick boxes with a few plain words (`description`), never a key. Every page in the menu has its own View, first in its area; ticking an action ticks it. The **Handheld** tab lists every
+  tick boxes with a few plain words (`description`), never a key. **One tick box = one action** (2026-12-28, user request): Create, Edit, Activate and deactivate, Cancel … are
+  separate keys, one per button on screen; the older key stays for the main action (a list page's `.manage` = Edit). A **new role starts with everything ticked** (`CreateRoleDialog`;
+  the server's default stays none), to untick what it doesn't use; existing roles have "Tick everything". Template roles get the split keys through `withSplit()`. Every page in the menu has its own View, first in its area; ticking an action ticks it. The **Handheld** tab lists every
   handheld task again (`handheld: [group, words]`) with the same key: one rule for both screens. New page or handheld task = add it there. A key split off
   from an older one names it in `from`: `db:seed` gives it to every role that holds the older one. Core masters are `core.<master>.view / .manage` (Product Master is maintained with
   `bom.material.manage`); a list other forms pick from stays readable for them without the page (`VIEW` in `references.routes.ts`).

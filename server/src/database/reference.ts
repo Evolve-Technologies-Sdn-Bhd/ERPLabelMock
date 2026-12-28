@@ -35,7 +35,10 @@ export async function syncReferenceData(db: Db, opts: { starterLists?: boolean }
     await tx.permission.updateMany({ where: { key: { notIn: [...catalogKeys] } }, data: { isActive: false } });
 
     const split = new Set<string>();
-    for (const p of PERMISSIONS) {
+    // A key split off from one that is new too comes after it, so it is given to the same roles.
+    const fromOf = new Map(PERMISSIONS.map((p) => [p.key, p.from]));
+    const depth = (key: string | undefined): number => (key && newKeys.has(key) ? 1 + depth(fromOf.get(key)) : 0);
+    for (const p of [...PERMISSIONS].sort((x, y) => depth(x.key) - depth(y.key))) {
       if (!p.from || !newKeys.has(p.key)) continue;
       const holders = await tx.rolePermission.findMany({ where: { permissionKey: p.from, role: { code: { not: ADMIN_ROLE_CODE } } }, select: { roleId: true } });
       split.add(p.key);

@@ -47,7 +47,7 @@ const madeText = (r: Made) => `${r.rolls.map((x) => x.rollNo).slice(0, 3).join("
 
 export function RollPage() {
   const { can } = useAuth();
-  const manage = can("shopfloor.roll.manage");
+  const join = can("shopfloor.roll.join");
   const { get, set, page } = useUrlFilters();
   const filters = useColumnFilters("rolls");
   const p = { page, q: get("q"), status: get("status"), ...filters.query };
@@ -69,7 +69,7 @@ export function RollPage() {
       ),
   };
   const columns: Column<Roll>[] = [
-    ...(manage ? [pick] : []),
+    ...(join ? [pick] : []),
     { key: "no", header: "Roll", cell: (r) => <span className="font-medium whitespace-nowrap">{r.rollNo}</span> },
     {
       key: "job",
@@ -93,15 +93,15 @@ export function RollPage() {
         description="Name the rolls a process made, then follow them through splitting, joining and storage."
         crumbs={[{ label: "Shopfloor" }, { label: "Roll Tracking" }]}
         actions={
-          manage && (
-            <>
+          <>
               {picked.length > 0 && <Button onClick={() => setPicked([])}>Clear choice</Button>}
               {picked.length > 1 && <Button onClick={() => setJoining(true)}>Join {picked.length} rolls</Button>}
-              <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>
-                Register rolls
-              </Button>
-            </>
-          )
+              {can("shopfloor.roll.manage") && (
+                <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>
+                  Register rolls
+                </Button>
+              )}
+          </>
         }
       />
       <DataTable
@@ -135,7 +135,7 @@ export function RollPage() {
       />
       {adding && <RegisterDialog onClose={() => setAdding(false)} />}
       {joining && <JoinDialog rolls={picked} onClose={() => setJoining(false)} onDone={() => setPicked([])} />}
-      {get("roll") && <RollDialog key={get("roll")} id={get("roll")} manage={manage} onOpen={show} onClose={() => show("")} />}
+      {get("roll") && <RollDialog key={get("roll")} id={get("roll")} onOpen={show} onClose={() => show("")} />}
     </>
   );
 }
@@ -231,7 +231,8 @@ function JoinDialog({ rolls, onClose, onDone }: { rolls: Roll[]; onClose: () => 
 
 type Action = "MOVE" | "HOLD" | "RELEASE" | "USE";
 
-function RollDialog({ id, manage, onOpen, onClose }: { id: string; manage: boolean; onOpen: (id: string) => void; onClose: () => void }) {
+function RollDialog({ id, onOpen, onClose }: { id: string; onOpen: (id: string) => void; onClose: () => void }) {
+  const { can } = useAuth();
   const found = useQuery({ queryKey: ["rolls", "detail", id], queryFn: () => api.get<RollDetail>(`/rolls/${id}`) });
   const [step, setStep] = useState<Action | "SPLIT" | "LABEL" | null>(null);
   const r = found.data;
@@ -264,17 +265,15 @@ function RollDialog({ id, manage, onOpen, onClose }: { id: string; manage: boole
       footer={
         <>
           <Button onClick={() => setStep("LABEL")}>Print label</Button>
-          {manage && (open || held) && <Button onClick={() => setStep("MOVE")}>Move</Button>}
-          {manage && open && (
-            <>
-              <Button onClick={() => setStep("HOLD")}>Hold</Button>
-              <Button onClick={() => setStep("SPLIT")}>Split</Button>
-              <Button variant="primary" onClick={() => setStep("USE")}>
-                Use
-              </Button>
-            </>
+          {can("shopfloor.roll.move") && (open || held) && <Button onClick={() => setStep("MOVE")}>Move</Button>}
+          {open && can("shopfloor.roll.hold") && <Button onClick={() => setStep("HOLD")}>Hold</Button>}
+          {open && can("shopfloor.roll.split") && <Button onClick={() => setStep("SPLIT")}>Split</Button>}
+          {open && can("shopfloor.roll.use") && (
+            <Button variant="primary" onClick={() => setStep("USE")}>
+              Use
+            </Button>
           )}
-          {manage && held && (
+          {can("shopfloor.roll.release") && held && (
             <Button variant="primary" onClick={() => setStep("RELEASE")}>
               Release
             </Button>

@@ -491,6 +491,9 @@ export async function authorizeProcess(
     previous.extraAllowedQty = q(p.extraAllowedQty);
   }
   if (!Object.keys(data).length) return p;
+  // Each of the three has its own permission; only what changes needs it.
+  const needs = { allowPartialTransfer: "shopfloor.process.authorize", allowSplit: "shopfloor.process.split", extraAllowedQty: "shopfloor.process.extra" };
+  if (Object.entries(needs).some(([field, key]) => field in data && !a.user.permissions.has(key))) throw errors.forbidden();
   const updated = await tx.workOrderProcess.update({ where: { id: woProcessId }, data });
   await recordAudit(tx, a.ctx, {
     module: "shopfloor", action: "PROCESS_AUTHORISATION_CHANGED", entityType: "work_order", entityId: p.workOrderId, recordRef: `${p.workOrder.woNo} / ${p.process.name}`,

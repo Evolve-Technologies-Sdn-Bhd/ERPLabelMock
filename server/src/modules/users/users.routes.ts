@@ -148,12 +148,13 @@ export function userRoutes(deps: Deps) {
     res.json(ok(view(user)));
   });
 
-  r.post("/", requirePermission("system.users.manage"), async (req, res) => {
+  r.post("/", requirePermission("system.users.create"), async (req, res) => {
     const actor = requireUser(req);
     const input = body(req, createSchema);
     const passwordHash = await hasher.hash(input.password);
     const created = await db.$transaction(async (tx) => {
       await checkUnique(tx, input);
+      if (input.roleIds.length && !actor.permissions.has("system.users.roles")) throw errors.forbidden("You can't choose the roles of a user.");
       await checkRoleGrant(tx, actor, input.roleIds);
       const user = await tx.user.create({
         data: {
@@ -198,7 +199,7 @@ export function userRoutes(deps: Deps) {
     res.json(ok(view(updated)));
   });
 
-  r.put("/:id/status", requirePermission("system.users.manage"), async (req, res) => {
+  r.put("/:id/status", requirePermission("system.users.status"), async (req, res) => {
     const actor = requireUser(req);
     const { id } = params(req, idParam);
     const { status } = body(req, statusSchema);
@@ -228,7 +229,7 @@ export function userRoutes(deps: Deps) {
     res.json(ok(view(updated)));
   });
 
-  r.put("/:id/roles", requirePermission("system.users.manage"), async (req, res) => {
+  r.put("/:id/roles", requirePermission("system.users.roles"), async (req, res) => {
     const actor = requireUser(req);
     const { id } = params(req, idParam);
     const { roleIds } = body(req, rolesSchema);
@@ -261,7 +262,7 @@ export function userRoutes(deps: Deps) {
     res.json(ok(view(updated)));
   });
 
-  r.post("/:id/reset-password", requirePermission("system.users.manage"), async (req, res) => {
+  r.post("/:id/reset-password", requirePermission("system.users.password"), async (req, res) => {
     const { id } = params(req, idParam);
     const { password } = body(req, resetSchema);
     const actor = requireUser(req);

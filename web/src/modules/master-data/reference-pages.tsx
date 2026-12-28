@@ -30,7 +30,7 @@ import {
 /**
  * Master Data › Unit of Measure, Customer Master, Supplier Master, Warehouse
  * Master. One list + dialog pattern; codes are immutable, rows deactivated,
- * never deleted. Maintaining needs bom.material.manage (the server decides).
+ * never deleted. Each action has its own permission (the server decides).
  */
 
 interface FieldDef {
@@ -45,8 +45,8 @@ interface FieldDef {
 
 interface MasterConfig<T> {
   path: ReferencePath;
-  /** Permission to add and edit. */
-  manage: string;
+  /** Start of its permissions: `.create`, `.manage` (edit) and `.status`. */
+  permission: string;
   title: string;
   noun: string;
   description: string;
@@ -77,14 +77,15 @@ function ReferenceMasterPage<T extends { id: string; code: string; status: Recor
   setStatus: (v: RecordStatus | "") => void;
 }) {
   const { can } = useAuth();
-  const manage = can(config.manage);
+  const manage = can(`${config.permission}.manage`);
+  const toggles = can(`${config.permission}.status`);
   const toast = useToast();
   const [editing, setEditing] = useState<T | "new" | null>(null);
   const toggle = useReferenceMutation((r: T) => api.put(`/master-data/${config.path}/${r.id}/status`, { status: r.status === "ACTIVE" ? "INACTIVE" : "ACTIVE" }));
   const columns: Column<T>[] = [
     ...config.columns,
     { key: "status", header: "Status", cell: (r) => <StatusBadge kind="record" value={r.status} /> },
-    ...(manage || config.rowActions
+    ...(toggles || config.rowActions
       ? [
           {
             key: "act",
@@ -93,7 +94,7 @@ function ReferenceMasterPage<T extends { id: string; code: string; status: Recor
             cell: (r: T) => (
               <>
                 {config.rowActions?.(r)}
-                {manage && (
+                {toggles && (
                   <Button
                     size="sm"
                     variant="ghost"
@@ -114,7 +115,7 @@ function ReferenceMasterPage<T extends { id: string; code: string; status: Recor
         title={config.title}
         description={config.description}
         crumbs={[{ label: "Master Data" }, { label: config.title }]}
-        actions={manage && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setEditing("new")}>New {config.noun}</Button>}
+        actions={can(`${config.permission}.create`) && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setEditing("new")}>New {config.noun}</Button>}
       />
       <DataTable
         columns={columns}
@@ -213,7 +214,7 @@ export function UnitOfMeasurePage() {
   const rows = useUnitsOfMeasure(f.params);
   const config: MasterConfig<UnitOfMeasure> = {
     path: "uoms",
-    manage: "core.unit.manage",
+    permission: "core.unit",
     title: "Unit of Measure",
     noun: "unit",
     description: "Units used by products, materials, UOM conversions and orders. Only active units are offered in forms; records keep the unit they were saved with.",
@@ -239,7 +240,7 @@ export function CustomerMasterPage() {
   const rows = useCustomers(f.params);
   const config: MasterConfig<Customer> = {
     path: "customers",
-    manage: "core.customer.manage",
+    permission: "core.customer",
     title: "Customer Master",
     noun: "customer",
     description: "Customers who order labels. The Master Card header picks its customer code from here; a released card gives the part and its shipping labels the customer's name.",
@@ -285,7 +286,7 @@ export function EndUserMasterPage() {
   for (const c of customers.data ?? []) options[c.id] = `${c.code} · ${c.name}${c.status !== "ACTIVE" ? " (inactive)" : ""}`;
   const config: MasterConfig<EndUser> = {
     path: "end-users",
-    manage: "core.enduser.manage",
+    permission: "core.enduser",
     title: "End User Master",
     noun: "end user",
     description: "Who finally uses the labelled product (the Master Card header \"End user\"), optionally under one customer, with the requirements that follow them.",
@@ -313,7 +314,7 @@ export function SupplierMasterPage() {
   const rows = useSuppliers(f.params);
   const config: MasterConfig<Supplier> = {
     path: "suppliers",
-    manage: "core.supplier.manage",
+    permission: "core.supplier",
     title: "Supplier Master",
     noun: "supplier",
     description: "Suppliers of label stock, inks, consumables and tooling. Product Master, dies and IQC receiving pick the supplier from here.",
@@ -346,7 +347,7 @@ export function WarehouseMasterPage() {
   const [locations, setLocations] = useState<string | null>(null);
   const config: MasterConfig<Warehouse> = {
     path: "warehouses",
-    manage: "core.warehouse.manage",
+    permission: "core.warehouse",
     title: "Warehouse Master",
     noun: "warehouse",
     description: "Places where things are kept: dies, print tools, ink batches and rolls name one of these locations. Stock quantities are kept in the WMS, not here.",
@@ -380,7 +381,6 @@ export function WarehouseMasterPage() {
 
 function LocationsDialog({ warehouse, onClose }: { warehouse: Warehouse; onClose: () => void }) {
   const { can } = useAuth();
-  const manage = can("core.warehouse.manage");
   const toast = useToast();
   const [form, setForm] = useState({ code: "", description: "" });
   const { field, handle, setError } = useFormError();
@@ -394,7 +394,7 @@ function LocationsDialog({ warehouse, onClose }: { warehouse: Warehouse; onClose
     { key: "code", header: "Location", cell: (l) => <span className="font-medium">{warehouse.code} / {l.code}</span> },
     { key: "desc", header: "Description", cell: (l) => orDash(l.description) },
     { key: "status", header: "Status", cell: (l) => <StatusBadge kind="record" value={l.status} /> },
-    ...(manage
+    ...(can("core.warehouse.location.edit")
       ? [
           {
             key: "act",
@@ -411,7 +411,7 @@ function LocationsDialog({ warehouse, onClose }: { warehouse: Warehouse; onClose
   ];
   return (
     <Dialog open onClose={onClose} size="lg" title={`${warehouse.code} locations`} description={`${warehouse.name}. Only active locations can be picked.`} footer={<Button onClick={onClose}>Close</Button>}>
-      {manage && (
+      {can("core.warehouse.location.add") && (
         <form onSubmit={submit} className="mb-4 grid gap-3 sm:grid-cols-[10rem_1fr_auto] sm:items-end" noValidate>
           <Field label="Location code" required error={field("code")}>{(p) => <Input {...p} value={form.code} onChange={(e) => setForm((f) => ({ ...f, code: e.target.value }))} placeholder="A-01-01" />}</Field>
           <Field label="Description" error={field("description")}>{(p) => <Input {...p} value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} placeholder="Rack A, level 1" />}</Field>

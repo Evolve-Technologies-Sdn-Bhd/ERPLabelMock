@@ -280,7 +280,7 @@ export function IqcReceivingJourney() {
           </span>
           <div className="flex-1" />
           {step === "lot" && (
-            <Button variant="primary" loading={busy} disabled={!can("qc.iqc.inspect")} onClick={() => void checkIn()}>
+            <Button variant="primary" loading={busy} disabled={!can("qc.iqc.checkin")} onClick={() => void checkIn()}>
               Check In and inspect
             </Button>
           )}

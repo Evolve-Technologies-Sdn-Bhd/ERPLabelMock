@@ -59,6 +59,9 @@ const rev = (n: number) => `Rev ${String(n).padStart(2, "0")}`;
 export function PrintToolPage() {
   const { can } = useAuth();
   const manage = can("core.tooling.manage");
+  const verify = can("core.tooling.verify");
+  const use = can("core.tooling.usage") || can("shopfloor.output.record");
+  const status = can("core.tooling.status");
   const { get, set, page } = useUrlFilters();
   const filters = useColumnFilters("printTools");
   const p = { page, q: get("q"), type: get("type"), status: get("status"), ...filters.query };
@@ -97,7 +100,7 @@ export function PrintToolPage() {
     { key: "life", header: "Impressions", hideOnMobile: true, cell: (t) => <Life tool={t} /> },
     { key: "check", header: "Pre-press check", cell: (t) => (t.verifiedAt ? <span className="text-sm">{formatDate(t.verifiedAt)}, {t.verifiedBy}</span> : <Badge tone="warning">Not checked</Badge>) },
     { key: "status", header: "Condition", cell: (t) => (t.status === "ACTIVE" ? <Badge tone={t.condition === "GOOD" ? "success" : t.condition === "WORN" ? "warning" : "danger"}>{DIE_CONDITION_LABEL[t.condition]}</Badge> : <StatusBadge kind="record" value={t.status} />) },
-    ...(manage
+    ...(verify || use || status
       ? [
           {
             key: "actions",
@@ -105,19 +108,21 @@ export function PrintToolPage() {
             className: "text-right whitespace-nowrap",
             cell: (t: PrintTool) => (
               <span onClick={(e) => e.stopPropagation()}>
-                {t.status === "ACTIVE" && !t.verifiedAt && (
+                {verify && t.status === "ACTIVE" && !t.verifiedAt && (
                   <Button size="sm" onClick={() => setDialog({ kind: "verify", tool: t })}>
                     Check
                   </Button>
                 )}{" "}
-                {t.status === "ACTIVE" && (
+                {use && t.status === "ACTIVE" && (
                   <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "use", tool: t })}>
                     Record use
                   </Button>
                 )}{" "}
-                <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "status", tool: t })}>
-                  {t.status === "ACTIVE" ? "Retire" : "Reactivate"}
-                </Button>
+                {status && (
+                  <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "status", tool: t })}>
+                    {t.status === "ACTIVE" ? "Retire" : "Reactivate"}
+                  </Button>
+                )}
               </span>
             ),
           },
@@ -132,7 +137,7 @@ export function PrintToolPage() {
         description="Plates, cylinders and screens with the artwork they were made from, and anilox rollers."
         crumbs={[{ label: "Master Data" }, { label: "Print Tooling Master" }]}
         actions={
-          manage && (
+          can("core.tooling.create") && (
             <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setDialog({ kind: "new" })}>
               New tool
             </Button>
@@ -416,7 +421,7 @@ export function WorkOrderToolsCard({ workOrderId, artworkRevision }: { workOrder
             <span className="flex flex-wrap items-center gap-2">
               {(t.maxImpressions || t.usedImpressions > 0) && <Life tool={t} />}
               <Badge tone={STATE[t.state][1]}>{STATE[t.state][0]}</Badge>
-              {(can("core.tooling.manage") || can("shopfloor.output.record")) && (
+              {(can("core.tooling.usage") || can("shopfloor.output.record")) && (
                 <Button size="sm" variant="ghost" onClick={() => setUsing(t)}>
                   Record use
                 </Button>

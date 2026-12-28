@@ -287,7 +287,7 @@ export function materialRoutes(deps: Deps) {
     );
   });
 
-  r.post("/", requirePermission("bom.material.manage"), async (req, res) => {
+  r.post("/", requirePermission("bom.material.create"), async (req, res) => {
     const user = requireUser(req);
     const input = body(req, createSchema);
     const now = deps.now();
@@ -368,7 +368,7 @@ export function materialRoutes(deps: Deps) {
     res.json(ok(part));
   });
 
-  r.put("/:id/status", requirePermission("bom.material.manage"), async (req, res) => {
+  r.put("/:id/status", requirePermission("bom.material.status"), async (req, res) => {
     const user = requireUser(req);
     const { id } = params(req, idParam);
     const { status } = body(req, statusSchema);

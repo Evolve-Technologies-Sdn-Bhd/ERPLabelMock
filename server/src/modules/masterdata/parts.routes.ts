@@ -32,7 +32,7 @@ const groupSchema = z.object({
 export function partTaxonomyRoutes(deps: Deps) {
   const r = Router();
   const { db } = deps;
-  const VIEW = requireAnyPermission("bom.view", "core.product.view");
+  const VIEW = requireAnyPermission("bom.view", "core.product.view", "core.partgroup.view", "core.partcategory.view");
   const MANAGE = requirePermission("bom.material.manage");
 
   // ----- Part Category ------------------------------------------------------
@@ -46,7 +46,7 @@ export function partTaxonomyRoutes(deps: Deps) {
     res.json(ok(rows.map(({ _count, ...c }) => ({ ...c, groupCount: _count.groups, partCount: _count.parts }))));
   });
 
-  r.post("/categories", MANAGE, async (req, res) => {
+  r.post("/categories", requirePermission("core.partcategory.create"), async (req, res) => {
     const user = requireUser(req);
     const input = body(req, categorySchema);
     const row = await db.$transaction(async (tx) => {
@@ -59,7 +59,7 @@ export function partTaxonomyRoutes(deps: Deps) {
     res.status(201).json(ok(row));
   });
 
-  r.patch("/categories/:id", MANAGE, async (req, res) => {
+  r.patch("/categories/:id", requirePermission("core.partcategory.manage"), async (req, res) => {
     const user = requireUser(req);
     const { id } = params(req, idParam);
     const input = changes(req, categorySchema.omit({ code: true }).partial());
@@ -81,7 +81,7 @@ export function partTaxonomyRoutes(deps: Deps) {
     res.json(ok(row));
   });
 
-  r.put("/categories/:id/status", MANAGE, async (req, res) => {
+  r.put("/categories/:id/status", requirePermission("core.partcategory.status"), async (req, res) => {
     const user = requireUser(req);
     const { id } = params(req, idParam);
     const { status } = body(req, statusSchema);
@@ -110,7 +110,7 @@ export function partTaxonomyRoutes(deps: Deps) {
     res.json(ok(rows.map(({ _count, ...g }) => ({ ...g, partCount: _count.parts }))));
   });
 
-  r.post("/groups", MANAGE, async (req, res) => {
+  r.post("/groups", requirePermission("core.partgroup.create"), async (req, res) => {
     const user = requireUser(req);
     const input = body(req, groupSchema);
     const row = await db.$transaction(async (tx) => {
@@ -127,7 +127,7 @@ export function partTaxonomyRoutes(deps: Deps) {
     res.status(201).json(ok(row));
   });
 
-  r.patch("/groups/:id", MANAGE, async (req, res) => {
+  r.patch("/groups/:id", requirePermission("core.partgroup.manage"), async (req, res) => {
     const user = requireUser(req);
     const { id } = params(req, idParam);
     const input = changes(req, groupSchema.omit({ code: true }).partial());
@@ -155,7 +155,7 @@ export function partTaxonomyRoutes(deps: Deps) {
     res.json(ok(row));
   });
 
-  r.put("/groups/:id/status", MANAGE, async (req, res) => {
+  r.put("/groups/:id/status", requirePermission("core.partgroup.status"), async (req, res) => {
     const user = requireUser(req);
     const { id } = params(req, idParam);
     const { status } = body(req, statusSchema);

@@ -113,7 +113,7 @@ function InspectionList({ type }: { type: QcType }) {
         }
         crumbs={[{ label: "QC" }, { label: TITLE[type] }]}
         actions={
-          can(`qc.${type.toLowerCase()}.inspect`) && (
+          can(`qc.${type.toLowerCase()}.checkin`) && (
             <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => (type === "IQC" ? navigate("/qc/iqc-check-in-out/receive") : setCheckingIn(true))}>
               Check In
             </Button>
@@ -343,7 +343,7 @@ function InspectionDetailPage({ type }: { type: QcType }) {
                 Disposition
               </Button>
             )}
-            {i.status === "REWORK" && !i.reinspection && can("qc.oqc.inspect") && (
+            {i.status === "REWORK" && !i.reinspection && can("qc.oqc.reinspect") && (
               <Button
                 variant="primary"
                 icon={<RotateCcw className="size-4" />}

@@ -44,7 +44,7 @@ export function sampleRoutes(deps: Deps) {
   const r = Router();
   const { db } = deps;
   const VIEW = requirePermission("sample.view");
-  const SETUP = [requirePermission("sample.manage"), requirePermission("bom.create"), requirePermission("bom.material.manage")];
+  const SETUP = [requirePermission("sample.manage"), requirePermission("bom.create"), requirePermission("bom.material.create")];
   const MANAGE = requirePermission("sample.manage");
   const APPROVE = requirePermission("sample.approve");
   const ACCEPT = requirePermission("sample.accept");

@@ -9,7 +9,7 @@ import { cn, formatDateTime, formatQty } from "@/lib/utils";
 import { useAuth } from "@/stores/auth";
 import { ArtworkThumb } from "@/modules/bom/artwork";
 import type { WoView } from "@/modules/planning/api";
-import { EarlyStartDialog } from "@/modules/planning/order-dialogs";
+import { AUTHORIZE, EarlyStartDialog } from "@/modules/planning/order-dialogs";
 import { ReasonCodeSelect } from "@/modules/planning/reason-select";
 import { rejectNotice } from "@/modules/shopfloor/reject";
 import { useShopfloorReference } from "@/modules/shopfloor/waste";
@@ -153,16 +153,15 @@ export function HandheldMachine() {
 
   const startWo = (code: string) => void navigate(`/hh/m/${m.id}/wo/${encodeURIComponent(code.toUpperCase())}`);
   const reject = cur ? rejectNotice(cur.process.name, cur.process.rejectLimit) : null;
-  const record = can("shopfloor.output.record");
   // Everything besides output and Check Out; what still has to be done also shows on the screen itself.
   const tools: { key: string; label: string; sub?: string; icon: LucideIcon; show: boolean }[] = [
-    { key: "stop", label: "Machine stopped", sub: "Stands still with a reason; the job stays checked in", icon: Pause, show: !!cur && canWork && !cur.stop && record },
+    { key: "stop", label: "Machine stopped", sub: "Stands still with a reason; the job stays checked in", icon: Pause, show: !!cur && canWork && !cur.stop && can("shopfloor.downtime.record") },
     { key: "breakdown", label: "Report breakdown", sub: "Blocks the machine until it is released", icon: AlertOctagon, show: can("shopfloor.breakdown.report") && m.status !== "BREAKDOWN" },
-    { key: "setup", label: "Set-up sheet", sub: cur?.setup?.recorded ? "Recorded" : "Not recorded yet", icon: Wrench, show: !!cur?.setup && canWork && record },
-    { key: "parameters", label: "Process parameters", sub: cur?.parameters?.lastAt ? `Last ${formatDateTime(cur.parameters.lastAt)}${cur.parameters.ok === false ? ", outside limits" : ""}` : "Not recorded yet", icon: Gauge, show: !!cur?.parameters && canWork && record },
+    { key: "setup", label: "Set-up sheet", sub: cur?.setup?.recorded ? "Recorded" : "Not recorded yet", icon: Wrench, show: !!cur?.setup && canWork && can("shopfloor.setup.record") },
+    { key: "parameters", label: "Process parameters", sub: cur?.parameters?.lastAt ? `Last ${formatDateTime(cur.parameters.lastAt)}${cur.parameters.ok === false ? ", outside limits" : ""}` : "Not recorded yet", icon: Gauge, show: !!cur?.parameters && canWork && can("shopfloor.parameters.record") },
     { key: "inspect", label: "Inspect", sub: "First article or in-process check", icon: ClipboardCheck, show: !!cur && can("qc.ipqc.inspect") },
     { key: "rolls", label: "Register rolls", icon: Disc3, show: !!cur && can("shopfloor.roll.manage") },
-    { key: "ink", label: "Issue ink", icon: Droplet, show: !!cur && can("planning.ink.manage") },
+    { key: "ink", label: "Issue ink", icon: Droplet, show: !!cur && can("planning.ink.issue") },
   ];
   const shown = tools.filter((t) => t.show);
   const todo = shown.filter((t) => (t.key === "setup" && !cur!.setup!.recorded) || (t.key === "parameters" && (!cur!.parameters!.lastAt || cur!.parameters!.ok === false)));
@@ -175,9 +174,9 @@ export function HandheldMachine() {
           {d.openBreakdown.breakdownNo}: {d.openBreakdown.reason.replace(/_/g, " ").toLowerCase()}, {d.openBreakdown.status === "UNDER_MAINTENANCE" ? "under maintenance" : "waiting for maintenance"}. No production until a supervisor releases the machine.
         </Alert>
       )}
-      <CutQueueNotice d={d} onStop={canWork ? () => open("checkout") : undefined} />
+      <CutQueueNotice d={d} onStop={canWork && can("shopfloor.session.checkout") ? () => open("checkout") : undefined} />
       {!cur && d.blockers.filter((b) => b.code !== "MACHINE_BLOCKED").map((b) => <Alert key={b.code} tone="danger">{b.message}</Alert>)}
-      {cur?.stop && <StopNotice session={cur} canWork={canWork} onDone={() => void refresh()} />}
+      {cur?.stop && <StopNotice session={cur} canWork={canWork && can("shopfloor.downtime.record")} onDone={() => void refresh()} />}
 
       <div className="grid items-start gap-4 md:grid-cols-2">
         {cur ? (
@@ -259,12 +258,12 @@ export function HandheldMachine() {
         <Actions>
           {cur && canWork && (
             <>
-              <Button size="xl" className="min-w-0 flex-1 px-2" onClick={() => open("output")} icon={<ClipboardList className="size-5 max-[359px]:hidden" />}>
+              {can("shopfloor.output.record") && <Button size="xl" className="min-w-0 flex-1 px-2" onClick={() => open("output")} icon={<ClipboardList className="size-5 max-[359px]:hidden" />}>
                 Output
-              </Button>
-              <Button size="xl" variant="primary" className="min-w-0 flex-1 px-2" onClick={() => open("checkout")} icon={<Square className="size-5 max-[359px]:hidden" />}>
+              </Button>}
+              {can("shopfloor.session.checkout") && <Button size="xl" variant="primary" className="min-w-0 flex-1 px-2" onClick={() => open("checkout")} icon={<Square className="size-5 max-[359px]:hidden" />}>
                 Check Out
-              </Button>
+              </Button>}
             </>
           )}
           {shown.length > 0 && (
@@ -343,7 +342,7 @@ export function EligibleList({ machineId, onPick }: { machineId: string; onPick?
 // ---------------------------------------------------------------------------
 
 export function HandheldWorkOrder() {
-  const { can, session } = useAuth();
+  const { can, canAny, session } = useAuth();
   const { machineId = "", woNo = "" } = useParams();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -460,7 +459,7 @@ export function HandheldWorkOrder() {
                 </Button>
               )}
               {early && <EarlyStartDialog wo={wo} onClose={() => (setEarly(false), void scan.refetch())} />}
-              {can("shopfloor.process.authorize") && e.blockers.some((b) => b.code === "PREVIOUS_NOT_DONE" || b.code === "ALREADY_RUNNING") && (
+              {canAny(...AUTHORIZE) && e.blockers.some((b) => b.code === "PREVIOUS_NOT_DONE" || b.code === "ALREADY_RUNNING") && (
                 <Button size="xl" className="w-full" onClick={() => navigate(`/flows/authorise?wo=${wo.id}`)}>
                   Authorise on the web page
                 </Button>
@@ -485,7 +484,8 @@ export function HandheldWorkOrder() {
           <TxError tx={tx} onRetry={checkIn} />
         </div>
       </div>
-      {e.canStart && (
+      {e.canStart && !can("shopfloor.session.checkin") && <Alert tone="info">Your role can't Check In.</Alert>}
+      {e.canStart && can("shopfloor.session.checkin") && (
         <Actions>
           <TxButton tx={tx} size="xl" variant="primary" className="flex-1" icon={<Play className="size-6" />} onClick={checkIn}>
             Check In (start work)

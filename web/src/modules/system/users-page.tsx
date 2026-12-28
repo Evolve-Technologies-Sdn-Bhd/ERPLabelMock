@@ -14,7 +14,9 @@ const CRUMBS = [{ label: "System" }, { label: "Users" }];
 
 export function UsersPage() {
   const { can, session } = useAuth();
-  const canManage = can("system.users.manage");
+  const canEdit = can("system.users.manage") || can("system.users.roles");
+  const canReset = can("system.users.password");
+  const canToggle = can("system.users.status");
   const [params, setParams] = useSearchParams();
   const page = Number(params.get("page") ?? 1);
   const q = params.get("q") ?? "";
@@ -86,7 +88,7 @@ export function UsersPage() {
       ),
     },
     { key: "lastLogin", header: "Last sign-in", sortKey: "lastLoginAt", hideOnMobile: true, cell: (u) => <span className="text-muted">{formatDateTime(u.lastLoginAt)}</span> },
-    ...(canManage
+    ...(canEdit || canReset || canToggle
       ? [
           {
             key: "actions",
@@ -94,9 +96,9 @@ export function UsersPage() {
             className: "text-right",
             cell: (u: UserRow) => (
               <div className="flex justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-                <Button size="sm" variant="ghost" icon={<Pencil className="size-4" />} onClick={() => setEditing(u)} aria-label={`Edit ${u.username}`} />
-                <Button size="sm" variant="ghost" icon={<KeyRound className="size-4" />} onClick={() => setResetting(u)} aria-label={`Reset password for ${u.username}`} />
-                {u.id !== session?.user.id && (
+                {canEdit && <Button size="sm" variant="ghost" icon={<Pencil className="size-4" />} onClick={() => setEditing(u)} aria-label={`Edit ${u.username}`} />}
+                {canReset && <Button size="sm" variant="ghost" icon={<KeyRound className="size-4" />} onClick={() => setResetting(u)} aria-label={`Reset password for ${u.username}`} />}
+                {canToggle && u.id !== session?.user.id && (
                   <Button
                     size="sm"
                     variant="ghost"
@@ -119,7 +121,7 @@ export function UsersPage() {
         description="Who can sign in, and their roles. Deactivate a user who leaves; their history stays."
         crumbs={CRUMBS}
         actions={
-          canManage && (
+          can("system.users.create") && (
             <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setEditing("new")}>
               New user
             </Button>
@@ -140,7 +142,7 @@ export function UsersPage() {
         total={users.data?.meta.total}
         onPage={(p) => setParam({ page: String(p) })}
         filters={filters}
-        onRowClick={canManage ? (u) => setEditing(u) : undefined}
+        onRowClick={canEdit ? (u) => setEditing(u) : undefined}
         toolbar={
           <>
             <SearchInput value={q} onChange={(v) => setParam({ q: v })} placeholder="Search name, username, employee no." />
@@ -178,6 +180,8 @@ function UserDialog({ user, roles, onClose }: { user: UserRow | null; roles: Rol
     password: "",
     mustChangePassword: true,
   });
+  /** Without "Edit" only the roles can be changed here. */
+  const details = !user || can("system.users.manage");
   const [roleIds, setRoleIds] = useState<string[]>(user?.roles.map((r) => r.id) ?? []);
   const [error, setError] = useState<ApiError | null>(null);
   const save = useApiMutation(
@@ -185,7 +189,7 @@ function UserDialog({ user, roles, onClose }: { user: UserRow | null; roles: Rol
       if (!user) {
         return api.post("/users", { ...form, roleIds });
       }
-      await api.patch(`/users/${user.id}`, { fullName: form.fullName, email: form.email, employeeNo: form.employeeNo });
+      if (details) await api.patch(`/users/${user.id}`, { fullName: form.fullName, email: form.email, employeeNo: form.employeeNo });
       const before = user.roles.map((r) => r.id).sort().join();
       if (before !== [...roleIds].sort().join()) await api.put(`/users/${user.id}/roles`, { roleIds });
     },
@@ -226,13 +230,13 @@ function UserDialog({ user, roles, onClose }: { user: UserRow | null; roles: Rol
           {(p) => <Input {...p} value={form.username} onChange={set("username")} disabled={!!user} autoComplete="off" />}
         </Field>
         <Field label="Full name" required error={error?.field("fullName")}>
-          {(p) => <Input {...p} value={form.fullName} onChange={set("fullName")} />}
+          {(p) => <Input {...p} value={form.fullName} disabled={!details} onChange={set("fullName")} />}
         </Field>
         <Field label="Employee no." error={error?.field("employeeNo")}>
-          {(p) => <Input {...p} value={form.employeeNo} onChange={set("employeeNo")} />}
+          {(p) => <Input {...p} value={form.employeeNo} disabled={!details} onChange={set("employeeNo")} />}
         </Field>
         <Field label="E-mail" error={error?.field("email")}>
-          {(p) => <Input {...p} type="email" value={form.email} onChange={set("email")} />}
+          {(p) => <Input {...p} type="email" value={form.email} disabled={!details} onChange={set("email")} />}
         </Field>
         {!user && (
           <>
@@ -260,7 +264,7 @@ function UserDialog({ user, roles, onClose }: { user: UserRow | null; roles: Rol
                   label={r.name}
                   description={self ? "You can't remove your own Administrator role." : (r.description ?? undefined)}
                   checked={roleIds.includes(r.id)}
-                  disabled={self || !can("system.users.manage")}
+                  disabled={self || !can("system.users.roles")}
                   onChange={(e) => setRoleIds((ids) => (e.target.checked ? [...ids, r.id] : ids.filter((x) => x !== r.id)))}
                 />
               );

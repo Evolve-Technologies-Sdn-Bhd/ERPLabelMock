@@ -86,8 +86,8 @@ export function PurchaseRequestDetailPage() {
         actions={
           open && (
             <>
-              {can("wms.pr.manage") && <Button onClick={() => setDialog("cancel")}>Cancel request</Button>}
-              {can("wms.stock.manage") && <Button variant="primary" icon={<PackageCheck className="size-4" />} onClick={() => setDialog("receive")}>Receive material</Button>}
+              {can("wms.pr.cancel") && <Button onClick={() => setDialog("cancel")}>Cancel request</Button>}
+              {can("wms.pr.receive") && <Button variant="primary" icon={<PackageCheck className="size-4" />} onClick={() => setDialog("receive")}>Receive material</Button>}
             </>
           )
         }

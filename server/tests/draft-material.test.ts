@@ -71,7 +71,7 @@ describe("the MRS of a draft", () => {
     const lineId = (await request(mrsId)).lines[0].lineId;
     expect((await store.post(`/material/lines/${lineId}/issue`, { qty: 10, lotRef: "L1", clientTxnId: crypto.randomUUID() }).expect(422)).body.code).toBe("PJO_NOT_RELEASED");
     // The printed order has the category and the machine before the release.
-    expect((await planner.get(`/planning/production-job-orders/${pjoId}/sheet`).expect(200)).body.data.sheets[0].steps).toEqual([{ seq: 1, process: "Printing", category: "FLEXO", machines: ["FX-01"] }]);
+    expect((await planner.get(`/planning/production-job-orders/${pjoId}/sheet`).expect(200)).body.data.sheets[0].steps).toEqual([{ seq: 1, process: "Printing", category: "FLEXO", available: ["FX-01", "FX-02"], assigned: ["FX-01"] }]);
     // The same MRS goes to the job at release.
     await release(pjoId, { materialReason: "The rest is on order" }).expect(200);
     expect((await read(pjoId)).material.mrs.map((m: { id: string }) => m.id)).toEqual([mrsId]);

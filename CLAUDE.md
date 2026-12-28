@@ -171,7 +171,7 @@ its server tests run in four parts, each with its own MySQL, so they need nothin
 - **Production Order sheet (2026-12-24, user request):** the PJO prints as the customer's own form (`DocTypeDef.sheet`, serif, letterhead
   picture, no footer): `productionOrder()` in `documents/data.ts`, content only from `productionSheet()` (`planning/production-sheet.ts`,
   `GET …/production-job-orders/:id/sheet`). **One barcode = the job no.**, at the right end of the title row, title far left (2026-12-28, user request), never one per process; a draft prints the same from its Master Card.
-  Steps are numbered in tens, in one column; machine = assigned, else planned, else the card's default machines; pick list = calculated need rounded up
+  Steps are numbered in tens, in one column; columns Available Machine (`available` of `pjoMachines()`: ticked on the card, else every machine of the category) and Assigned Machine (assigned, else planned, else blank; 2026-12-28, user request); pick list = calculated need rounded up
   (packs to one decimal); an entry without data stays blank. `orderType` / `soItemRemark` (PJO) and Customer Master `area` are only printed.
   `server/tests/production-order-sheet.test.ts`.
 - **Material Requisition Sheet (2026-12-28, user request):** a formal form on one A4 portrait page (`DocTypeDef.formal`): look of the Production

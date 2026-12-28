@@ -15,6 +15,7 @@ beforeEach(async () => {
   for (const [i, name] of ["Printing", "Diecut"].entries()) processIds.push((await admin.post("/planning/processes", { code: `P${i}`, name, sequence: i + 1 }).expect(201)).body.data.id);
   const cat = (await admin.post("/planning/machine-categories", { code: "FLEXO", name: "Flexo", processIds }).expect(201)).body.data.id;
   machineId = (await admin.post("/planning/machines", { code: "D1", name: "Flexo 1", categoryId: cat }).expect(201)).body.data.id;
+  await admin.post("/planning/machines", { code: "D2", name: "Flexo 2", categoryId: cat }).expect(201);
   await admin.put(`/planning/machines/${machineId}/rates`, { rates: processIds.map((processId) => ({ processId, rate: 100, rateUom: "PCS", ratePer: "MINUTE", setupMinutes: 20 })) }).expect(200);
   for (const x of [{ code: "DAY", name: "Day", startTime: "06:00", endTime: "18:00" }, { code: "NIGHT", name: "Night", startTime: "18:00", endTime: "06:00" }]) await admin.post("/planning/shifts", { ...x, weekdays: [1, 2, 3, 4, 5, 6, 7] }).expect(201);
   routineId = (await admin.post("/shopfloor/routines", { code: "R1", name: "Labels", processIds }).expect(201)).body.data.id;
@@ -52,15 +53,15 @@ describe("Production Order sheet", () => {
     });
     expect(draft.salesOrderRef).toBeTruthy();
     expect(draft.requiredDate).toMatch(/^2027-01-20/);
-    // The die cut has no machine ticked: the order is assigned to the only one that can do it. One barcode: the number the job gets at release. 1,500 x 0.00012 = 0.18 roll, rounded up to 0.2.
-    const job = { woNo: pjo.pjoNo, quantity: "1500", steps: [{ seq: 1, process: "Printing", machines: ["D1"] }, { seq: 2, process: "Diecut", machines: ["D1"] }], materials: [{ materialCode: "PPWTC250", description: "PP pearl white", uom: "ROLL", required: "0.2" }] };
+    // The die cut has no machine ticked: every machine of the category is available, assigned to the only one with a speed. One barcode: the number the job gets at release. 1,500 x 0.00012 = 0.18 roll, rounded up to 0.2.
+    const job = { woNo: pjo.pjoNo, quantity: "1500", steps: [{ seq: 1, process: "Printing", available: ["D1"], assigned: ["D1"] }, { seq: 2, process: "Diecut", available: ["D1", "D2"], assigned: ["D1"] }], materials: [{ materialCode: "PPWTC250", description: "PP pearl white", uom: "ROLL", required: "0.2" }] };
     expect(draft.sheets).toHaveLength(1);
     expect(draft.sheets[0]).toMatchObject(job);
     await admin.post(`/planning/production-job-orders/${pjo.id}/release`, { materialReason: "Material follows" }).expect(200);
     const released = await sheetOf(pjo.id);
     expect(released.sheets).toHaveLength(1);
     expect(released.sheets[0]).toMatchObject({ woNo: pjo.pjoNo, quantity: "1500", materials: job.materials });
-    expect(released.sheets[0].steps.map((s: { process: string }) => s.process)).toEqual(["Printing", "Diecut"]);
+    expect(released.sheets[0].steps).toMatchObject(job.steps);
   });
 
   it("never guesses a quantity without a Master Card, and takes the PO of an order made by hand", async () => {

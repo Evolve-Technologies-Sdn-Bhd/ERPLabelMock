@@ -243,7 +243,7 @@ export interface ProductionSheet {
     quantity: string;
     productionDate: string | null;
     remarks: string | null;
-    steps: { seq: number; process: string; category: string; machines: string[] }[];
+    steps: { seq: number; process: string; category: string; available: string[]; assigned: string[] }[];
     materials: { materialCode: string; description: string; uom: string; required: string | null }[];
   }[];
 }

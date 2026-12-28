@@ -196,6 +196,15 @@ export function runMinutes(qty: number, rate: RateDef) {
   return Math.ceil(qty / perMinute);
 }
 
+/** Setup and run of what is left of a step on a machine, or null when its speed can't be used. */
+export function stepMinutes(machine: MachineInput, job: Pick<JobInput, "uom" | "webMmPerUnit">, step: Pick<StepInput, "processId" | "remainingQty">): number | null {
+  const rate = machine.rates.get(step.processId);
+  if (!rate) return null;
+  const qty = qtyInRateUnit(step.remainingQty, job.uom, rate.rateUom, job.webMmPerUnit);
+  const run = qty === null ? null : runMinutes(qty, rate);
+  return run === null ? null : rate.setupMinutes + run;
+}
+
 /** Dispatch order (urgent Job Order first). */
 export function dispatchOrder(jobs: JobInput[], urgentWorkOrderId?: string | null) {
   return [...jobs].sort(
@@ -587,7 +596,7 @@ export interface JobImpact {
   becomesLate: boolean;
 }
 
-/** Effect of a new plan on each Job Order's finish compared with the current plan. */
+/** Effect of a new plan on each Job Order's finish. `before` = the finish expected now without it, never the planned times (they can be in the past). */
 export function compareJobs(before: Map<string, Date | null>, after: JobPlan[], windows: WorkWindow[] = [], finishMinutes = 0): JobImpact[] {
   return after.map((j) => {
     const prev = before.get(j.workOrderId) ?? null;

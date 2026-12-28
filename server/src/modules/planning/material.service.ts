@@ -29,7 +29,7 @@ import type { Actor } from "./orders.service";
 
 const TXN_SEQUENCE: Record<MaterialTxnType, string> = { ISSUE: "ISS", ADDITIONAL_ISSUE: "MAI", RETURN: "MRR", REJECT: "MRJ", SCRAP: "SCR" };
 const TXN_LABEL: Record<MaterialTxnType, string> = { ISSUE: "Issue", ADDITIONAL_ISSUE: "Additional issue", RETURN: "Return", REJECT: "Reject", SCRAP: "Scrap" };
-const ACTIVE_WO = ["PLANNED", "RELEASED", "IN_PROGRESS", "PARTIALLY_COMPLETED"];
+export const ACTIVE_WO = ["PLANNED", "RELEASED", "IN_PROGRESS", "PARTIALLY_COMPLETED"];
 
 const audit = (tx: Tx, a: Actor, action: string, entityType: string, id: string, ref: string, extra: { previous?: unknown; next?: unknown; remarks?: string | null } = {}) =>
   recordAudit(tx, a.ctx, { module: "planning", action, entityType, entityId: id, recordRef: ref, ...extra });

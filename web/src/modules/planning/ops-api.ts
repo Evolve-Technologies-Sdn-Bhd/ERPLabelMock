@@ -82,6 +82,13 @@ export interface MrsDetail {
   lines: MrsLineView[];
   transactions: MovementRow[];
 }
+/** Raw material still to pick for every MRS of a filtered list. */
+export interface MrsPickList {
+  matching: number;
+  toPick: number;
+  materials: { materialCode: string; description: string; uom: string; toPick: string; later: string; mrsCount: number; lots: { lotRef: string; qty: string }[] }[];
+  lines: { materialCode: string; mrsNo: string; jobNo: string; partCode: string; requiredDate: string | null; hold: "NOT_RELEASED" | "ON_HOLD" | null; uom: string; toPick: string; lots: { lotRef: string; qty: string }[] }[];
+}
 export interface MrsTemplate {
   workOrder: { id: string; woNo: string; status: WoStatus; quantity: string; uom: string };
   pjo: { id: string; pjoNo: string; status: PjoStatus; componentRevision: number | null };

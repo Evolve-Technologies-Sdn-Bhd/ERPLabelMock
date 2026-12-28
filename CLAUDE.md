@@ -177,6 +177,10 @@ its server tests run in four parts, each with its own MySQL, so they need nothin
 - **Material Requisition Sheet (2026-12-28, user request):** a formal form on one A4 portrait page (`DocTypeDef.formal`): look of the Production
   Order sheet (serif, black rules), title left and MRS barcode right under the letterhead, details as lines, boxes to sign (`Signatures boxed`).
   Up to about 17 material lines fit one page with the letterhead picture; more continue on a next page, never cut off.
+- **Material Pick List (2026-12-28, user request):** one document for the store from every MRS the filtered MRS list matches (all its pages, any Job Order): total to pick per
+  Material Code and unit, then each MRS line it is for (`MRS_PICK_LIST`, `planning/pick-list.ts`, `GET /material/requisitions/pick-list` with the filters of the list, `mrsWhere()`).
+  To pick = still to issue; a Material Code filter also leaves out the other materials of those MRS; a draft order or a job on hold is on it, marked, because nothing can be issued to it yet. Reads only: it books, issues and stores nothing.
+  More than 500 MRS is refused, never cut off. `server/tests/pick-list.test.ts`.
 - **Labels (2026-12-09, user request):** shipping, machine and Job Order labels all
   print through a label template of their type (System › Label Templates): fields,
   order, caption, size, barcode, company / logo, title, bottom line; one default per

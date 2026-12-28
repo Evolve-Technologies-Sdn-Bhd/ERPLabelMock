@@ -174,3 +174,18 @@ describe("release without material", () => {
     expect(new Date(now.plan.start).getTime()).toBeLessThan(dayRange(day).start.getTime());
   });
 });
+
+describe("the pick list", () => {
+  it("has the material of a draft with the lots booked for it, marked as not to issue yet", async () => {
+    const id = await order(await label());
+    const p = await read(id);
+    await stock("L1", 50);
+    await stock("L2", 100);
+    expect(await checkStock(p.material.mrs[0].id)).toBe("READY");
+    const list = (await store.get("/material/requisitions/pick-list").expect(200)).body.data;
+    const lots = [{ lotRef: "L1", qty: "50" }, { lotRef: "L2", qty: "30" }];
+    expect(list.materials).toMatchObject([{ materialCode: "PP-80", toPick: "80", later: "80" }]);
+    expect(list.lines).toMatchObject([{ jobNo: p.pjoNo, hold: "NOT_RELEASED", toPick: "80" }]);
+    for (const x of [list.materials[0], list.lines[0]]) expect([...x.lots].sort((a, b) => a.lotRef.localeCompare(b.lotRef))).toEqual(lots);
+  });
+});

@@ -15,6 +15,7 @@ import { mrsOfOrder, orderOfMrs } from "../wms/mrs-order";
 import { requestView } from "../wms/wms.routes";
 import { completePjo, completionCheck } from "./completion.service";
 import * as mat from "./material.service";
+import { mrsPickList } from "./pick-list";
 import type { Actor } from "./orders.service";
 import { BOM_CODE, codeContains, partCodeOf } from "../bom/art-no";
 
@@ -127,12 +128,11 @@ export function materialMovementRoutes(deps: Deps) {
     material: by.text((c) => ({ lines: { some: { materialCode: c } } })),
     created: by.moment((r) => ({ createdAt: r })),
   });
-  r.get("/requisitions", requireAnyPermission(...MATERIAL_VIEW), async (req, res) => {
+  /** What the list is filtered by; the pick list takes the same. */
+  const mrsWhere = async (req: Request): Promise<Prisma.MaterialRequisitionWhereInput> => {
     const f = query(
       req,
       z.object({
-        page: z.coerce.number().int().min(1).default(1),
-        pageSize: z.coerce.number().int().min(1).max(100).default(25),
         q: z.string().trim().max(60).optional(),
         /** One status or several ("OPEN,PARTIALLY_ISSUED"). */
         status: z
@@ -162,7 +162,11 @@ export function materialMovementRoutes(deps: Deps) {
       ...(f.withOnHand ? { status: { notIn: ["CLOSED", "CANCELLED"] }, lines: { some: { OR: [{ issuedQty: { gt: 0 } }, { additionalQty: { gt: 0 } }] } } } : {}),
       ...(f.q ? { OR: [{ mrsNo: { contains: f.q } }, { workOrder: { woNo: { contains: f.q } } }, mrsOfOrder({ pjoNo: { contains: f.q } }), { lines: { some: { materialCode: { contains: f.q } } } }, ...byEpc] } : {}),
     };
-    const where: Prisma.MaterialRequisitionWhereInput = { AND: [base, ...(await mrsColumns(req))] };
+    return { AND: [base, ...(await mrsColumns(req))] };
+  };
+  r.get("/requisitions", requireAnyPermission(...MATERIAL_VIEW), async (req, res) => {
+    const f = query(req, z.object({ page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(25) }));
+    const where = await mrsWhere(req);
     const [total, rows] = await Promise.all([
       db.materialRequisition.count({ where }),
       db.materialRequisition.findMany({
@@ -192,6 +196,13 @@ export function materialMovementRoutes(deps: Deps) {
         pageMeta(f.page, f.pageSize, total),
       ),
     );
+  });
+
+  /** One pick list for every MRS of the filtered list, whatever its Job Order (user request 2026-12-28). */
+  r.get("/requisitions/pick-list", requireAnyPermission(...MATERIAL_VIEW), async (req, res) => {
+    const where = await mrsWhere(req);
+    const { "c.material": material } = query(req, z.object({ "c.material": z.string().trim().optional() }));
+    res.json(ok(await mrsPickList(db, where, material)));
   });
 
   r.get("/requisitions/:id", requireAnyPermission(...MATERIAL_VIEW), async (req, res) => {

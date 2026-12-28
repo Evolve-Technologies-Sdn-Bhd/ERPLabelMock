@@ -556,6 +556,8 @@ export function MrsListPage() {
               </button>
             )}
             <div className="flex-1" />
+            {/* Every page of the list as it is filtered now, in one document for the store (user request 2026-12-28). */}
+            <PrintDocumentButton type="MRS_PICK_LIST" id={qs({ q, status, activeJob, ...filters.query })} label="Print pick list" />
             {can("planning.mrs.issue") && (
               <Button icon={<Plus className="size-4" />} onClick={() => setCreating(true)}>
                 New MRS

@@ -1,4 +1,5 @@
 import { statusLabel } from "@/components/status";
+import { LIST_FILTERS } from "@/config/list-filters";
 import { api } from "@/lib/api";
 import { formatDate, formatDateTime, humanize } from "@/lib/utils";
 import { fileUrl, thumbUrl, type FileInfo } from "@/modules/bom/api";
@@ -6,7 +7,7 @@ import { groupQty, needParts } from "@/modules/bom/material-need";
 import type { ProductDetail } from "@/modules/bom/product-api";
 import { windingImage } from "@/modules/bom/winding-icon";
 import { jobCustomerLines, type JobCustomer, type ProductionSheet, type WoView } from "@/modules/planning/api";
-import type { MrsDetail } from "@/modules/planning/ops-api";
+import type { MrsDetail, MrsPickList } from "@/modules/planning/ops-api";
 import { DEFECT_CATEGORY_LABEL, DISPOSITION_LABEL, type InspectionDetail } from "@/modules/qc/api";
 import type { DocType } from "./config";
 
@@ -49,7 +50,7 @@ const art = (file: FileInfo | null | undefined, caption: string): Block => ({
 });
 const text = (v: string | null | undefined): Block | undefined => (v?.trim() ? { kind: "text", text: v } : undefined);
 
-/** The documents one record prints: a Production Job Order has a sheet per Job Order, everything else one. */
+/** The documents one record prints: a Production Job Order has a sheet per Job Order, everything else one. `id` of a pick list = the query of the filtered MRS list ("?status=OPEN"). */
 export async function loadDocuments(type: DocType, id: string): Promise<DocData[]> {
   if (type !== "PJO") return [await loadDocument(type, id)];
   const p = await api.get<ProductionSheet>(`/planning/production-job-orders/${id}/sheet`);
@@ -102,6 +103,50 @@ function productionOrder(p: ProductionSheet, s: ProductionSheet["sheets"][number
       route: { kind: "route", jobNo: s.woNo, steps: s.steps.map((x) => ({ seq: String(x.seq * 10), process: x.process, category: x.category, available: x.available.join(", "), assigned: x.assigned.join(", ") })) },
       remarks: { kind: "text", text: [p.remarks, s.remarks].filter(Boolean).join("\n") },
       signoff: { kind: "lines", left: [line("Prepared By", p.preparedBy, { bold: true, rule: true })], right: [line("Approved By", "", { bold: true, rule: true }), line("Type", p.orderType, { bold: true, rule: true })] },
+    },
+  };
+}
+
+/** The filters of the MRS list in words, as the store reads them on the pick list. */
+function filterWords(search: string) {
+  const p = new URLSearchParams(search);
+  const words: string[] = [];
+  if (p.get("q")) words.push(`Search "${p.get("q")}"`);
+  if (p.get("status")) words.push(`Status: ${p.get("status")!.split(",").map((s) => statusLabel("mrs", s)).join(", ")}`);
+  if (p.get("activeJob")) words.push("Live Job Orders only");
+  for (const d of LIST_FILTERS.requisitions) {
+    const [value, from, to] = ["", ".from", ".to"].map((end) => p.get(`c.${d.key}${end}`));
+    if (value) words.push(`${d.label}: ${value}`);
+    if (from || to) words.push([d.label, from && `from ${formatDate(from)}`, to && `to ${formatDate(to)}`].filter(Boolean).join(" "));
+  }
+  return words.join("; ") || "None (every open MRS)";
+}
+const HOLD_WORDS = { NOT_RELEASED: "Not released yet", ON_HOLD: "On hold" } as const;
+
+function pickList(p: MrsPickList, filters: string): DocData {
+  const lots = (x: { lotRef: string; qty: string }[]) => x.map((l) => `${l.lotRef} (${n(l.qty)})`).join("\n");
+  const now = new Date();
+  return {
+    docNo: formatDateTime(now),
+    docDate: formatDate(now),
+    blocks: {
+      details: {
+        kind: "lines",
+        left: [
+          { label: "Filters", value: filters },
+          { label: "Not to issue yet", value: p.materials.some((m) => Number(m.later)) ? "Part of the total for an order not released yet or a job on hold" : "None" },
+        ],
+        right: [
+          { label: "As at", value: formatDateTime(now), bold: true },
+          { label: "MRS to pick", value: `${p.toPick} of ${p.matching}` },
+          { label: "Materials", value: String(p.materials.length) },
+        ],
+      },
+      totals: { kind: "table", rows: p.materials.map((m, i) => ({ no: String(i + 1), materialCode: m.materialCode, description: m.description, uom: m.uom, toPick: n(m.toPick), later: Number(m.later) ? n(m.later) : "", lots: lots(m.lots), picked: "" })) },
+      lines: {
+        kind: "table",
+        rows: p.lines.map((l) => ({ materialCode: l.materialCode, mrsNo: l.mrsNo, jobNo: l.hold ? `${l.jobNo}\n${HOLD_WORDS[l.hold]}` : l.jobNo, partCode: l.partCode, requiredDate: l.requiredDate ? formatDate(l.requiredDate) : "", uom: l.uom, toPick: n(l.toPick), lots: lots(l.lots) })),
+      },
     },
   };
 }
@@ -200,6 +245,8 @@ async function loadDocument(type: Exclude<DocType, "PJO">, id: string): Promise<
         },
       };
     }
+    case "MRS_PICK_LIST":
+      return pickList(await api.get<MrsPickList>(`/material/requisitions/pick-list${id}`), filterWords(id));
     case "MASTER_CARD": {
       const p = await api.get<ProductDetail>(`/products/${id}`);
       // The same revision as the Master Card page: in production, else frozen for a sample, else the draft.
@@ -356,6 +403,10 @@ export function sampleDocument(type: DocType): DocData {
       return { ...base, docNo: "WO-SAMPLE", blocks: { job: f(["Job Order", "Status", "Quantity", "Planned date", "Production Job Order"]), product: f(["Part Code", "Label description", "Artwork"]), artwork: img, route: { kind: "table", rows: ["Printing", "Lamination", "Die cutting", "Slitting", "Packing"].map((p, i) => ({ seq: String(i + 1), process: p, machine: `M-0${i + 1}`, target: "10,000", good: "", reject: "", status: "Pending", operator: "", date: "" })) }, remarks } };
     case "MRS":
       return { ...base, docNo: "MRS-SAMPLE", blocks: { details: { kind: "lines", left: ["Job Order", "Part Code", "Label description", "Job Order quantity", "Route"].map((label, i) => ({ label, value: `Sample ${i + 1}`, bold: !i })), right: ["MRS No.", "Date", "Raised by", "Status"].map((label, i) => ({ label, value: `Sample ${i + 6}`, bold: !i })) }, lines: { kind: "table", rows: rows(5, (i) => ({ lineNo: String(i + 1), materialCode: `MAT-${100 + i}`, description: "Sample material", uom: "M2", requested: "120", issued: "100", additional: "", returned: "", rejected: "", remaining: "20", lot: "" })) }, movements: { kind: "table", rows: rows(3, (i) => ({ txnNo: `TX-${i + 1}`, type: "Issue", material: `MAT-${100 + i}`, qty: "50 M2", lot: `LOT-${i + 1}`, by: "Store", at: base.docDate })) }, remarks } };
+    case "MRS_PICK_LIST": {
+      const lines = [0, 1, 2, 3].map((i) => ({ materialCode: `MAT-${100 + (i >> 1)}`, mrsNo: `MRS-SAMPLE-${i + 1}`, jobNo: `P00-00000-0${i + 1}`, partCode: "X000-00000", requiredDate: new Date().toISOString(), hold: i === 3 ? ("NOT_RELEASED" as const) : null, uom: "M2", toPick: "60", lots: [{ lotRef: `LOT-${i + 1}`, qty: "60" }] }));
+      return pickList({ matching: 4, toPick: 4, lines, materials: [0, 1].map((i) => ({ materialCode: `MAT-${100 + i}`, description: "Sample material", uom: "M2", toPick: "120", later: i ? "60" : "0", mrsCount: 2, lots: lines.slice(i * 2, i * 2 + 2).flatMap((l) => l.lots) })) }, "Status: Open");
+    }
     case "MASTER_CARD":
       return {
         ...base,

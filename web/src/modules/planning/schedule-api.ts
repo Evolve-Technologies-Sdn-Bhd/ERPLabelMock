@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { api, qs } from "@/lib/api";
+import { api, qs, type Paged } from "@/lib/api";
 import type { MachineStatus, Priority, RecordStatus, WoStatus } from "./api";
 
 // ----- Capacity masters ------------------------------------------------------
@@ -264,14 +264,26 @@ export interface MachineJob {
   startedAt: string | null;
   /** In the applied plan on this machine. */
   planned: boolean;
-  plannedStart: string | null;
-  plannedEnd: string | null;
-  expectedStart: string | null;
-  expectedEnd: string | null;
+  /** Checked in, else expected now, else as planned. */
+  start: string | null;
+  end: string | null;
+  open: boolean;
+  late: boolean;
   waiting: boolean;
+  /** Another Job Order is before it in the queue. */
+  canPutFirst: boolean;
 }
-export const useMachineJobs = (machineId: string) =>
-  useQuery({ queryKey: ["planning", "schedule", "machine-jobs", machineId], queryFn: () => api.get<{ jobs: MachineJob[] }>(`/planning/schedule/machines/${machineId}/jobs`), refetchInterval: 60_000 });
+export const MACHINE_JOB_FILTERS = ["woNo", "partCode", "process", "startFrom", "startTo", "endFrom", "endTo", "qtyFrom", "qtyTo", "priority", "requiredFrom", "requiredTo", "status", "late"] as const;
+export type MachineJobFilter = (typeof MACHINE_JOB_FILTERS)[number];
+type MachineJobs = Paged<MachineJob> & { meta: { machine: { id: string; code: string; name: string; status: string }; counts: { open: number; late: number; canPutFirst: number }; running: string | null } };
+/** One page of the jobs of a machine; the server filters (`show`: open when not given). */
+export const useMachineJobs = (machineId: string, p: Partial<Record<MachineJobFilter, string>> & { page: number; q?: string; show?: string }) =>
+  useQuery({
+    queryKey: ["planning", "schedule", "machine-jobs", machineId, p],
+    queryFn: () => api.list<MachineJob>(`/planning/schedule/machines/${machineId}/jobs${qs(p)}`) as Promise<MachineJobs>,
+    placeholderData: (prev, q) => (q?.queryKey[3] === machineId ? prev : undefined),
+    refetchInterval: 60_000,
+  });
 
 /** No `from` = the working day of now. */
 export const useScheduleBoard = (from: string | undefined, days: number) =>

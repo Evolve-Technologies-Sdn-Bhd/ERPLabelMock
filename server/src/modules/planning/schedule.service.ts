@@ -230,14 +230,17 @@ export async function workedTime(db: Db, now: Date, from: Date) {
  */
 export async function liveForecast(db: Db, now: Date) {
   const input = await loadScheduleInput(db, now, { horizonDays: 30, frozenHours: 24 * 366 }, null);
-  return { input, forecast: solve({ ...input, stay: true }, now, null) };
+  const forecast = solve({ ...input, stay: true }, now, null);
+  const opsOf = new Map<string, typeof forecast.operations>();
+  for (const o of forecast.operations) opsOf.set(o.woProcessId, [...(opsOf.get(o.woProcessId) ?? []), o]);
+  return { input, forecast, /** By step. */ opsOf, stepOf: new Map(input.jobs.flatMap((j) => j.steps.map((s) => [s.woProcessId, s] as const))) };
 }
 export type LiveForecast = Awaited<ReturnType<typeof liveForecast>>;
 
 /** When a step is expected on a machine now, as working parts (no breaks, nothing before now). */
-function expectedOn({ input, forecast }: LiveForecast, now: Date, woProcessId: string, machineId: string) {
-  const mine = forecast.operations.filter((o) => o.woProcessId === woProcessId);
-  const step = input.jobs.flatMap((j) => j.steps).find((s) => s.woProcessId === woProcessId);
+function expectedOn({ input, opsOf, stepOf }: LiveForecast, now: Date, woProcessId: string, machineId: string) {
+  const mine = opsOf.get(woProcessId) ?? [];
+  const step = stepOf.get(woProcessId);
   // Started on or moved to another machine than planned: it runs there.
   const op = mine.find((o) => o.machineId === machineId) ?? (step?.allowSplit ? undefined : mine.find((o) => o.machineId === step?.assignedMachineId));
   if (!op) return null;
@@ -613,7 +616,28 @@ export async function boardSessions(db: Db, now: Date, range: { from: Date; to: 
  * start or a machine change without a place in the plan. Running first, then
  * in the order they run, finished steps of the plan last.
  */
-export async function machineJobs(db: Db, now: Date, machineId: string) {
+export interface MachineJobFilter {
+  /** Still to do, finished (or its Job Order closed), or everything. */
+  show: "open" | "done" | "all";
+  q?: string;
+  woNo?: string;
+  partCode?: string;
+  process?: string;
+  startFrom?: string;
+  startTo?: string;
+  endFrom?: string;
+  endTo?: string;
+  qtyFrom?: number;
+  qtyTo?: number;
+  priority?: string;
+  requiredFrom?: string;
+  requiredTo?: string;
+  status?: string;
+  late?: boolean;
+}
+
+/** Every step assigned to a machine, filtered; the caller pages it (the times come from the forecast, not from the database). */
+export async function machineJobs(db: Db, now: Date, machineId: string, f: MachineJobFilter) {
   const machine = await db.machine.findUnique({ where: { id: machineId }, select: { id: true, code: true, name: true, status: true } });
   if (!machine) throw errors.notFound("Machine");
   const live = await liveForecast(db, now);
@@ -622,6 +646,9 @@ export async function machineJobs(db: Db, now: Date, machineId: string) {
   const planned = run ? (await runView(db, run.id, { live, now })).operations.filter((o) => (o.expected?.machineId ?? o.machineId) === machineId) : [];
   const running = await db.productionSession.findMany({ where: { machineId, status: "RUNNING" }, select: { woProcessId: true, checkInAt: true } });
   const startedAt = new Map(running.map((s) => [s.woProcessId, s.checkInAt]));
+  const ops = new Map(planned.map((o) => [o.woProcessId, o]));
+  // Behind more work than the forecast looks ahead (30 days): a long queue, not a problem. It keeps its planned time.
+  const farAhead = new Set(live.forecast.unscheduled.filter((u) => u.reason === "BEYOND_HORIZON").map((u) => u.woProcessId));
   const steps = await db.workOrderProcess.findMany({
     where: {
       OR: [
@@ -632,8 +659,12 @@ export async function machineJobs(db: Db, now: Date, machineId: string) {
     include: { process: { select: { name: true } }, workOrder: { select: { woNo: true, status: true, priority: true, quantity: true, uom: true, pjo: { select: { requiredDate: true, customerRef: true, bom: { select: BOM_CODE } } } } } },
   });
   const jobs = steps.map((s) => {
-    const op = planned.find((o) => o.woProcessId === s.id);
+    const op = ops.get(s.id);
     const expected = op ? op.expected : expectedOn(live, now, s.id, machineId);
+    const here = expected?.machineId === machineId ? expected : null;
+    const required = s.workOrder.pjo.requiredDate ? dateColumnKey(s.workOrder.pjo.requiredDate) : null;
+    const start = startedAt.get(s.id) ?? here?.start ?? op?.plannedStart ?? null;
+    const end = here?.end ?? op?.plannedEnd ?? null;
     const open = s.status !== "COMPLETED" && !["COMPLETED", "CANCELLED"].includes(s.workOrder.status);
     return {
       id: s.id,
@@ -643,7 +674,7 @@ export async function machineJobs(db: Db, now: Date, machineId: string) {
       priority: s.workOrder.priority,
       fatherCode: partCodeOf(s.workOrder.pjo.bom),
       customerRef: s.workOrder.pjo.customerRef,
-      requiredDate: s.workOrder.pjo.requiredDate ? dateColumnKey(s.workOrder.pjo.requiredDate) : null,
+      requiredDate: required,
       stepSeq: s.seq,
       process: s.process.name,
       stepStatus: s.status,
@@ -655,17 +686,49 @@ export async function machineJobs(db: Db, now: Date, machineId: string) {
       queue: op?.queue ?? ("NORMAL" as const),
       startedAt: startedAt.get(s.id) ?? null,
       planned: !!op,
-      plannedStart: op?.plannedStart ?? null,
-      plannedEnd: op?.plannedEnd ?? null,
-      expectedStart: expected?.machineId === machineId ? expected.start : null,
-      expectedEnd: expected?.machineId === machineId ? expected.end : null,
+      /** Checked in, else expected now, else as planned. */
+      start,
+      end,
+      open,
+      late: open && !!required && !!end && end >= dayRange(required).end,
       /** Still to do, but nobody can say when (machine down, on hold …). */
-      waiting: open && !startedAt.has(s.id) && !expected,
+      waiting: open && !startedAt.has(s.id) && !expected && !(op && farAhead.has(s.id)),
     };
   });
   const group = (j: (typeof jobs)[number]) => (j.startedAt ? 0 : j.stepStatus === "COMPLETED" ? 2 : 1);
-  const at = (j: (typeof jobs)[number]) => (j.startedAt ?? j.expectedStart ?? j.plannedStart)?.getTime() ?? Number.MAX_SAFE_INTEGER;
-  return { machine, jobs: jobs.sort((a, b) => group(a) - group(b) || at(a) - at(b)) };
+  const at = (j: (typeof jobs)[number]) => j.start?.getTime() ?? Number.MAX_SAFE_INTEGER;
+  jobs.sort((a, b) => group(a) - group(b) || at(a) - at(b));
+
+  // Planned here and not started; what can't run now has no place in the queue.
+  const queued = jobs.filter((j) => j.open && !j.startedAt && j.stepStatus !== "RUNNING" && j.planned && !j.waiting && j.woStatus !== "ON_HOLD");
+  /** A job of another Job Order is before it, so it can be put first (judged on the whole queue, never on one page). */
+  const canPutFirst = new Set(queued.filter((j) => queued.some((x) => x.workOrderId !== j.workOrderId && at(x) < at(j))).map((j) => j.id));
+
+  const has = (v: string | null, part: string | undefined) => !part || !!v?.toLowerCase().includes(part.toLowerCase());
+  const within = (v: string | null, from?: string, to?: string) => (!from && !to) || (!!v && (!from || v >= from) && (!to || v <= to));
+  const day = (d: Date | null) => (d ? dayKey(d) : null);
+  const rows = jobs.filter(
+    (j) =>
+      (f.show === "all" || j.open === (f.show === "open")) &&
+      (!f.q || [j.woNo, j.fatherCode, j.process, j.customerRef].some((v) => has(v, f.q))) &&
+      has(j.woNo, f.woNo) &&
+      has(j.fatherCode, f.partCode) &&
+      has(j.process, f.process) &&
+      within(day(j.start), f.startFrom, f.startTo) &&
+      within(day(j.end), f.endFrom, f.endTo) &&
+      (f.qtyFrom === undefined || Number(j.qty) >= f.qtyFrom) &&
+      (f.qtyTo === undefined || Number(j.qty) <= f.qtyTo) &&
+      (!f.priority || j.priority === f.priority) &&
+      within(j.requiredDate, f.requiredFrom, f.requiredTo) &&
+      (!f.status || (["ON_HOLD", "CANCELLED"].includes(j.woStatus) ? j.woStatus : j.stepStatus) === f.status) &&
+      (!f.late || j.late),
+  );
+  return {
+    machine,
+    counts: { open: jobs.filter((j) => j.open).length, late: jobs.filter((j) => j.late).length, canPutFirst: canPutFirst.size },
+    running: jobs.find((j) => j.startedAt)?.woNo ?? null,
+    rows: rows.map((j) => ({ ...j, canPutFirst: canPutFirst.has(j.id) })),
+  };
 }
 
 /** Applied plan position of open steps on one machine (handheld queue order). */

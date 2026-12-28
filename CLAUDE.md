@@ -275,8 +275,9 @@ Run typecheck, test and build before declaring work done.
   Order) and one column per hour. A board day is always 24 hours from the earliest shift of the Shift Calendar
   (`boardDays()`; 08:00 without shifts), so a night shift stays with the day it starts on. Working hours are DAY
   08:00–20:00 and NIGHT 20:00–08:00, kept in the Shift Calendar, never in code. Hover = details; click a bar =
-  `WipDialog` (progress per process and the cut queue); click a machine = `MachineJobsDialog`, every job assigned to it on
-  any day (`GET /planning/schedule/machines/:id/jobs`, `machineJobs()`); never a page jump.
+  `WipDialog` (progress per process and the cut queue); click a machine = its own page
+  `/planning/machine-schedule/:id` (`machine-jobs-page.tsx`, 2026-12-28, user request: it must hold 1000+ jobs), every job assigned to it on any day,
+  only those still to do until Finished or All jobs is chosen; filtered and paged by the server (`GET /planning/schedule/machines/:id/jobs`, `machineJobs()`).
   `GET /planning/schedule` returns `sessions`, `windows` and `shifts` for it.
   The page has no table of the planned steps (2026-12-24, user request; the timeline shows them),
   only "Not planned"; the review of a draft plan keeps its table.
@@ -286,7 +287,7 @@ Run typecheck, test and build before declaring work done.
   middle of the queue. On its own machine the scheduler still picks the machine. Dropped on **another machine** the dragged step goes there and
   stays (`move` of `POST /planning/schedule/urgent`): machines from `moveTargets()` (Master Card category, working, with a speed), user also needs
   `shopfloor.machine.change.approve`; kept in the draft's summary, and applying it makes a normal machine change. Touch and keyboard use Put first.
-  The list of a machine (`MachineJobsDialog`, any day) has the same with a handle per job: drag it to the top, or press it.
+  The page of a machine (any day; `canPutFirst` from the server, judged on the whole queue) has the same with a handle per job: drag it to the top, or press it.
   Drag logic for both: `queue-drag.tsx`.
 - **Replan, Put first and schedule settings (2026-12-28, user request; replaces the Auto schedule and Urgent insert forms):**
   Replan (Machine Schedule) calculates at once and shows the review; leaving it undecided discards the draft. Put first is on the
@@ -316,7 +317,8 @@ Run typecheck, test and build before declaring work done.
   Scheduler rules behind it: `expectedOutput()` (a short step carries on to the
   next), later jobs fill idle machine time, one die never on two Job Orders at
   once (`Process.usesDie`), late = last step + `finishHours` (QC and packing,
-  from the schedule settings).
+  from the schedule settings). Every notification refresh plans all open jobs again, so `buildSchedule()` looks busy
+  time up in `BusyTime` (per machine, per die), never by filtering all operations (1200 jobs: minutes before, 0.1 s now, 2026-12-28).
 - **Machine down on the schedule (2026-12-08):** `openDowntime()` is the one
   source (board `downtime`, delivery `down`, scheduler `availableFrom`).
   `machine_breakdowns.expected_ready_at` (`shopfloor.breakdown.release`) lets

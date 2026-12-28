@@ -213,13 +213,21 @@ export function capacityByDay(windows: WorkWindow[]) {
  * Do `workMinutes` of work starting no earlier than `from`, inside the
  * windows. Returns the actual start (first working moment) and the end, or
  * null when the windows run out (beyond the horizon). Zero minutes = an
- * instant at the first working moment.
+ * instant at the first working moment. `windows` are sorted and never overlap
+ * (`workWindows()`), so the first one that counts is found by halving.
  */
 export function consume(windows: WorkWindow[], from: Date, workMinutes: number): { start: Date; end: Date } | null {
   let left = workMinutes;
   let start: Date | null = null;
-  for (const w of windows) {
-    if (w.end <= from || w.netMinutes <= 0) continue;
+  let [lo, hi] = [0, windows.length];
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (windows[mid]!.end <= from) lo = mid + 1;
+    else hi = mid;
+  }
+  for (let i = lo; i < windows.length; i++) {
+    const w = windows[i]!;
+    if (w.netMinutes <= 0) continue;
     const begin = w.start > from ? w.start : from;
     const wallLeft = (w.end.getTime() - begin.getTime()) / 60_000;
     if (!start) start = begin;

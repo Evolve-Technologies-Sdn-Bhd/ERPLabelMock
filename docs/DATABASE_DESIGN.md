@@ -132,6 +132,7 @@ Codes are immutable; rows are deactivated, never deleted. Text already stored on
 
 | Table | Purpose |
 | --- | --- |
+| `pjo_machines` | Machine per process of a draft Production Job Order: from the estimate, or chosen by the planner (`chosen_by`). Release copies it to `work_order_processes.assigned_machine_id`. |
 | `schedule_settings` | One row (`default`): days ahead, frozen window and QC and packing hours used by every schedule calculation. No row yet = the figures of the applied run, else 14 / 0 / 0 |
 | `schedule_entries` | Retired with Pre-Plan (2026-11-23), kept for history; no code reads or writes it. Was: Job Order step on a machine for a day, with sequence and planned quantity (unique step / machine / day) |
 | `reason_codes` | Reasons per movement type (additional issue, reject, scrap); code immutable |

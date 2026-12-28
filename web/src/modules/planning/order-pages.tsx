@@ -1,6 +1,6 @@
 import { FormDialog, useUrlFilters, withParams } from "@/components/forms";
 import { PrintDocumentButton } from "@/modules/documents/print-dialog";
-import { Barcode as BarcodeIcon, Pencil, Plus } from "lucide-react";
+import { Barcode as BarcodeIcon, Lock, Pencil, Plus } from "lucide-react";
 import { Fragment, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
@@ -18,7 +18,7 @@ import { ArtworkPreview, ArtworkThumb } from "@/modules/bom/artwork";
 import { NoteConfirmDialog } from "@/modules/bom/bom-dialogs";
 import { ConversionPanel } from "@/modules/bom/conversion-panel";
 import { ReconciliationPanel } from "./reconciliation-panel";
-import { jobCustomerLines, PJO_FILTERS, PRIORITIES, useJobCustomer, useProcesses, type PjoFilter, useRoutines, type FloorState, type PjoDetail, type PjoStage, useJourney, usePjo, usePjos, useWorkOrder, type Journey, type OutputEntry, type PjoRow, type WoProcess, type WoView } from "./api";
+import { jobCustomerLines, PJO_FILTERS, PRIORITIES, useJobCustomer, useProcesses, type PjoFilter, useRoutines, type FloorState, type PjoDetail, type PjoStage, type PjoStep, useMachines, useJourney, usePjo, usePjos, useWorkOrder, type Journey, type OutputEntry, type PjoRow, type WoProcess, type WoView } from "./api";
 import { WorkOrderSetupsCard } from "@/modules/shopfloor/setups";
 import { WorkOrderToolsCard } from "@/modules/master-data/print-tool-page";
 import { PjoCompletionCard } from "./completion-pages";
@@ -52,7 +52,7 @@ const NO_JOB_FILTER = { jobStatus: "", due: "", completedFrom: "", completedOn: 
 /** The column filters in the address. */
 const pjoFilters = (get: (k: string) => string) => Object.fromEntries(PJO_FILTERS.map((k) => [k, get(k)])) as Record<PjoFilter, string>;
 /** Not shown for finished orders (no such column), so not kept when changing tab. */
-const OPEN_ONLY = { startFrom: "", startTo: "", endFrom: "", endTo: "", processId: "" };
+const OPEN_ONLY = { startFrom: "", startTo: "", endFrom: "", endTo: "", processId: "", availableMachineId: "", machineId: "" };
 
 /** Old Daily jobs links (a tab until 2026-12-24): the same orders in the list. */
 function dailyTarget(section: string, date: string) {
@@ -71,7 +71,7 @@ export function PjoListPage() {
   if (get("tab") === "daily") return <Navigate to={`/planning/production-job-order?${dailyTarget(get("section"), get("date"))}`} replace />;
   return (
     <>
-      <PageHeader title="Production Job Order" description="One order, one job. It comes from the sales order as a draft and starts on the shopfloor after the planner releases it." crumbs={[{ label: "Planning" }, { label: "Production Job Order" }]} />
+      <PageHeader title="Production Job Order" description="One order, one job. It comes from the sales order as a draft and already has its machines; the planner confirms them at release." crumbs={[{ label: "Planning" }, { label: "Production Job Order" }]} />
       <Tabs
         tabs={PJO_STAGES.map((s) => ({ id: s.id as string, label: <>{s.label} <span className="ml-1 rounded-full bg-surface px-1.5 text-xs text-text tabular-nums">{counts?.[s.id] ?? "…"}</span></> }))}
         value={stage ?? ""}
@@ -89,6 +89,31 @@ const FLOOR: Record<FloorState, { label: string; tone: "primary" | "warning" | "
 };
 
 const requiredColumn: Column<PjoRow> = { key: "req", header: "Required", hideOnMobile: true, cell: (p) => formatDate(p.requiredDate) };
+
+/** One line per process: the machines its Master Card allows, and the one it is assigned to. */
+const MACHINE_COLUMNS: Column<PjoRow>[] = [
+  { key: "available", header: "Available machines", hideOnMobile: true, cell: (p) => <StepMachines steps={p.machines} show={(s) => <Available step={s} />} /> },
+  { key: "assigned", header: "Assigned machine", hideOnMobile: true, cell: (p) => <StepMachines steps={p.machines} show={(s) => <Assigned step={s} />} /> },
+];
+function StepMachines({ steps, show }: { steps: PjoStep[]; show: (s: PjoStep) => ReactNode }) {
+  if (!steps.length) return "—";
+  return steps.map((s) => (
+    <p key={s.seq} className="max-w-64 text-xs">
+      <span className="text-muted">{s.process}:</span> {show(s)}
+    </p>
+  ));
+}
+/** A code is never broken over two lines. */
+const Available = ({ step }: { step: PjoStep }) => (step.available.length ? step.available.map((m, i) => <Fragment key={m.id}>{i > 0 && ", "}<span className="whitespace-nowrap">{m.code}</span></Fragment>) : "None");
+function Assigned({ step: s }: { step: PjoStep }) {
+  if (!s.assigned.length) return <span className="text-muted">Not assigned</span>;
+  return (
+    <span className="whitespace-nowrap">
+      <span className="font-medium">{s.assigned.map((m) => m.code).join(", ")}</span>
+      {s.locked && <Lock className="ml-1 inline size-3 text-muted" aria-label="Confirmed" />}
+    </span>
+  );
+}
 
 /** In Progress: what runs now, how far it is and what was made today. */
 const PROGRESS_COLUMNS: Column<PjoRow>[] = [
@@ -151,6 +176,7 @@ function PjoTable({ stage }: { stage?: PjoStage }) {
   const [q, status, floor, jobStatus, due, completedFrom, completedOn] = [get("q"), get("status"), get("floor"), get("jobStatus"), get("due"), get("completedFrom"), get("completedOn")];
   const filter = pjoFilters(get);
   const processes = useProcesses("ACTIVE");
+  const machines = useMachines();
   const list = usePjos({ page, q, status, stage, floor, jobStatus, due, completedFrom, completedOn, ...filter });
   const current = PJO_STAGES.find((s) => s.id === stage);
   const finished = stage === "to_finish" || stage === "completed";
@@ -236,6 +262,7 @@ function PjoTable({ stage }: { stage?: PjoStage }) {
           <span className="line-clamp-2 max-w-48 text-xs text-muted">{p.estimateNote ?? "—"}</span>
         ),
     },
+    ...MACHINE_COLUMNS,
     ] satisfies Column<PjoRow>[]),
     requiredColumn,
     { key: "prio", header: "Priority", hideOnMobile: true, cell: (p) => <StatusBadge kind="priority" value={p.priority} /> },
@@ -280,6 +307,8 @@ function PjoTable({ stage }: { stage?: PjoStage }) {
             {choice("priority", "Priority", PRIORITIES.map((v) => [v, statusLabel("priority", v)] as const))}
             {!!current?.statuses.length && choice("status", "Status", current.statuses)}
             {!finished && choice("processId", "Current process", (processes.data ?? []).map((p) => [p.id, p.name] as const))}
+            {!finished && choice("availableMachineId", "Available machine", (machines.data ?? []).map((m) => [m.id, `${m.code} – ${m.name}`] as const))}
+            {!finished && choice("machineId", "Assigned machine", (machines.data ?? []).map((m) => [m.id, `${m.code} – ${m.name}`] as const))}
             {stage === "in_progress" && (
               <Filter label="Production now" active={!!floor}>
                 <Select value={floor} onChange={(e) => set({ floor: e.target.value })} aria-label="Production now">
@@ -394,27 +423,63 @@ function EditPjoDialog({ p, onClose }: { p: PjoDetail; onClose: () => void }) {
   );
 }
 
-/** The planner's release: freezes the Master Card and puts the job on the shopfloor. */
+/** One machine per process, from those the Master Card allows. */
+function MachineFields({ steps, value, onChange, automatic, field }: { steps: PjoStep[]; value: Record<number, string>; onChange: (v: Record<number, string>) => void; automatic?: boolean; field: (path: string) => string | undefined }) {
+  return steps.map((s, i) => (
+    <Field key={s.seq} label={`${s.seq}. ${s.process}`} required={!automatic && s.available.length > 0} className="sm:col-span-2" error={field(`machines.${i}.machineId`)} hint={s.available.length ? undefined : "No machine in use can do this process for this Master Card."}>
+      {(x) => (
+        <Select {...x} value={value[s.seq] ?? ""} disabled={!s.available.length} onChange={(e) => onChange({ ...value, [s.seq]: e.target.value })}>
+          <option value="">{automatic ? "Automatic, earliest finish" : s.available.length ? "Choose…" : "No machine"}</option>
+          {s.available.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.code} – {m.name}
+              {m.status === "BREAKDOWN" || m.status === "MAINTENANCE" ? ` (${statusLabel("machine", m.status).toLowerCase()})` : ""}
+              {m.hasSpeed ? "" : " (no speed entered)"}
+            </option>
+          ))}
+        </Select>
+      )}
+    </Field>
+  ));
+}
+
+/** The planner's machines before the release. */
+function AssignMachinesDialog({ p, onClose }: { p: PjoDetail; onClose: () => void }) {
+  const [value, setValue] = useState<Record<number, string>>(() => Object.fromEntries(p.machines.map((s) => [s.seq, s.chosen ? (s.assigned[0]?.id ?? "") : ""])));
+  return (
+    <FormDialog
+      title={`Machines of ${p.pjoNo}`}
+      description="A machine you choose stays until the release. Automatic is worked out again when the queue changes."
+      onSave={() => api.put(`/planning/production-job-orders/${p.id}/machines`, { machines: p.machines.map((s) => ({ seq: s.seq, machineId: value[s.seq] || null })) })}
+      done="Machines saved."
+      refresh={["planning"]}
+      onClose={onClose}
+    >
+      {(field) => <MachineFields steps={p.machines} value={value} onChange={setValue} automatic field={field} />}
+    </FormDialog>
+  );
+}
+
+/** The planner's release: freezes the Master Card, confirms the machines and puts the job on the shopfloor. */
 function ReleasePjoDialog({ p, onClose }: { p: PjoDetail; onClose: () => void }) {
   const routines = useRoutines();
   const [routineId, setRoutineId] = useState("");
+  const [value, setValue] = useState<Record<number, string>>(() => Object.fromEntries(p.machines.map((s) => [s.seq, s.assigned[0]?.id ?? ""])));
+  const chosen = p.machines.filter((s) => value[s.seq]);
   return (
     <FormDialog
       title={`Release ${p.pjoNo}?`}
-      description={`${formatQty(p.orderQty)} ${p.uom} of ${p.bom.fatherCode}. The Master Card is frozen on this order the job becomes ready for the shopfloor and the machine schedule, and its material is requested from the WMS.`}
+      description={`${formatQty(p.orderQty)} ${p.uom} of ${p.bom.fatherCode}. The Master Card is frozen on this order, its machines are confirmed, and its material is requested from the WMS. After this a new plan does not move it to another machine; Change machine or a cut queue does.`}
       confirmLabel="Release"
-      disabled={!p.route && !routineId}
-      onSave={() => api.post(`/planning/production-job-orders/${p.id}/release`, routineId ? { routineId } : {})}
+      disabled={(!p.route && !routineId) || p.machines.some((s) => s.available.length > 0 && !value[s.seq])}
+      onSave={() => api.post(`/planning/production-job-orders/${p.id}/release`, { ...(routineId ? { routineId } : {}), machines: chosen.map((s) => ({ seq: s.seq, machineId: value[s.seq] })) })}
       done={`${p.pjoNo} released. Its MRS went to the WMS.`}
       refresh={["planning", "shopfloor", "wms"]}
       onClose={onClose}
     >
       {(field) =>
         p.route ? (
-          <p className="text-sm sm:col-span-2">
-            <span className="text-muted">Processes: </span>
-            {p.route.join(" → ")}
-          </p>
+          <MachineFields steps={p.machines} value={value} onChange={setValue} field={field} />
         ) : (
           <Field label="Routine" required className="sm:col-span-2" error={field("routineId") ?? field("processIds")} hint="The Master Card has no routine in use, so choose the processes here.">
             {(x) => (
@@ -447,7 +512,7 @@ export function PjoDetailPage() {
   const { can } = useAuth();
   const pjo = usePjo(id);
   const [params, setParams] = useSearchParams();
-  const [dialog, setDialog] = useState<"wo" | "release" | "cancel" | "edit" | null>(null);
+  const [dialog, setDialog] = useState<"wo" | "machines" | "release" | "cancel" | "edit" | null>(null);
   if (pjo.isPending) return <LoadingState />;
   if (pjo.error) return <ErrorState error={pjo.error} onRetry={() => void pjo.refetch()} />;
   const p = pjo.data;
@@ -503,6 +568,19 @@ export function PjoDetailPage() {
             <Info label="Required date">{formatDate(p.requiredDate)}</Info>
             {!p.splitJobs && open && <PlanDates p={p} />}
             {!p.splitJobs && p.status === "DRAFT" && p.route && <Info label="Processes">{p.route.join(" → ")}</Info>}
+            {p.status === "DRAFT" && p.machines.length > 0 && (
+              <>
+                <Info label="Available machines"><StepMachines steps={p.machines} show={(s) => <Available step={s} />} /></Info>
+                <Info label="Assigned machine">
+                  <StepMachines steps={p.machines} show={(s) => <><Assigned step={s} />{s.assigned.length > 0 && <span className="text-muted">{s.chosen ? " (chosen by the planner)" : " (automatic)"}</span>}</>} />
+                  {can("planning.pjo.release") && (
+                    <Button size="sm" className="mt-2" onClick={() => setDialog("machines")}>
+                      Change machines
+                    </Button>
+                  )}
+                </Info>
+              </>
+            )}
             {p.status !== "DRAFT" && <MaterialInfo p={p} />}
             <Info label="Priority"><StatusBadge kind="priority" value={p.priority} /></Info>
             {p.releasedAt && <Info label="Released">{formatDateTime(p.releasedAt)}</Info>}
@@ -555,7 +633,7 @@ export function PjoDetailPage() {
         </Card>
       </div>
       {(p.status === "RELEASED" || p.status === "CLOSED") && <PjoCompletionCard pjoId={p.id} />}
-      {!p.splitJobs && p.status === "DRAFT" && <p className="rounded-md bg-info-soft px-4 py-3 text-sm">Waiting for the planner. Nothing is on the shopfloor or in the machine schedule until this order is released.</p>}
+      {!p.splitJobs && p.status === "DRAFT" && <p className="rounded-md bg-info-soft px-4 py-3 text-sm">Waiting for the planner to confirm the machines. Nothing is on the shopfloor or in the machine schedule until this order is released.</p>}
       {p.splitJobs && <Card
         className="mb-4"
         title={`Jobs of this order (${p.workOrders.filter((w) => w.status !== "CANCELLED").length})`}
@@ -591,6 +669,7 @@ export function PjoDetailPage() {
       </Card>}
       {job && <PjoJob key={job.id} workOrderId={job.id} onChanged={() => void pjo.refetch()} />}
       {dialog === "edit" && <EditPjoDialog p={p} onClose={() => setDialog(null)} />}
+      {dialog === "machines" && <AssignMachinesDialog p={p} onClose={() => setDialog(null)} />}
       {dialog === "release" && !p.splitJobs && <ReleasePjoDialog p={p} onClose={() => setDialog(null)} />}
       {dialog === "wo" && <JobOrderDialog pjo={p} onClose={() => setDialog(null)} />}
       {dialog === "release" && p.splitJobs && (

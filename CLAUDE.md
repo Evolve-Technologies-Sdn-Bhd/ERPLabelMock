@@ -334,20 +334,27 @@ its server tests run in four parts, each with its own MySQL, so they need nothin
   moving; none or passed = the machine is not used. A started step stays tied
   to its machine until Change Machine, so the delivery forecast (`stay`) waits.
 - **Machine choice (2026-12-08, user request):** a Master Card step names a
-  machine *category* only (blank = any machine that can do the process), never a
-  machine. Auto schedule picks the machine in that category that finishes the
+  machine *category* (blank = any machine that can do the process) and may tick
+  machines of it. Auto schedule picks, of the ticked ones (none = the category), the machine that finishes the
   step earliest (`machinesFor()` in `schedule.rules.ts`); a step already started
   or moved by a person keeps its machine. Auto schedule takes
-  setup time and speed only from Master Data › Machine. The card also states a default machine, setup time,
-  and speed (2026-12-22, user request): shown on the card, not used by auto schedule.
+  setup time and speed only from Master Data › Machine. The card also states setup time
+  and speed (2026-12-22, user request): shown on the card, not used by auto schedule; its default machines are (2026-12-28).
   The draft form also edits what New Master Card enters elsewhere (`part-details.tsx`, 2026-12-23): UOM, category, group, pcs per roll and rolls per
   pack are saved in Part Master, BOM qty on the Part Code (new Component Code revision, the draft takes it), all with Save draft.
   Default machines are several per process since 2026-12-23 (`defaultMachineIds`, checkboxes of the category's machine codes; one `defaultMachineId`
   on older cards, read with `defaultMachines()`). The Die Cut Code is typed (`spec.dieRef`, not checked; Feed Length and UPS are entered);
   older cards keep `dieCutId` until another code is typed. One die on two Job Orders is known by its code (`dieKey()`).
+- **Machine from the draft on (2026-12-28, user request):** a draft Production Job Order has a machine per process as soon as Sales sends it (`pjo_machines`,
+  `planning/machine-assignment.ts`): the estimate gives it and works it out again with every estimate, or the planner chooses it (`PUT …/:id/machines`) and it stays.
+  Machines ticked on the Master Card are the available ones (`cardMachines()` / `onCard()` in `machine-lock.ts`, one rule for schedule, order, cut queue and floor); nothing ticked = the category.
+  **Release confirms the machine** (`confirmMachines()` → `assignedMachineId`): no plan moves the step (`locked`), also when its machine is down – then it waits, and the
+  delivery check and the machine-down notification ask for a machine change. Only a machine change or a cut queue on another machine moves it. A step without a
+  machine at release is left to the schedule, like samples and older split orders. The list has Available machines and Assigned machine, each with its filter.
+  `server/tests/machine-assignment.test.ts`.
 - **A Job Order step belongs to a machine (2026-12-09, user request):**
-  `machine-lock.ts` is the one rule: started / moved → that machine; in the
-  applied plan → the planned machine; else the Master Card's category. Any other
+  `machine-lock.ts` is the one rule: started / confirmed at release / moved → that machine; in the
+  applied plan → the planned machine; else the machines ticked on the Master Card, or its category. Any other
   machine needs a machine change: everybody on the floor may request
   (`shopfloor.machine.change`), an approver decides; an approver's own change
   applies at once. Split production lifts the lock. Scanning a job on another

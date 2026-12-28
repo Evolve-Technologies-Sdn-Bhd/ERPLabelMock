@@ -281,13 +281,19 @@ Run typecheck, test and build before declaring work done.
   The page has no table of the planned steps (2026-12-24, user request; the timeline shows them),
   only "Not planned"; the review of a draft plan keeps its table.
 - **Cut queue by drag and drop (2026-12-24, user request):** on the timeline a planned bar can be dropped only at the front of
-  a machine's queue, right after the job running now (`useQueueDrag`, `onCut`). It is Urgent insert with the Job Order already
-  chosen: `UrgentDialog drop` asks the reason, `ReviewDialog drop` shows impact and decision; leaving discards the draft. Never the
+  a machine's queue, right after the job running now (`useQueueDrag`, `onCut`). It is Put first with a step already
+  chosen (`PutFirst`): `PutFirstDialog` asks the reason, `ReviewDialog` shows impact and decision; leaving discards the draft. Never the
   middle of the queue. On its own machine the scheduler still picks the machine. Dropped on **another machine** the dragged step goes there and
   stays (`move` of `POST /planning/schedule/urgent`): machines from `moveTargets()` (Master Card category, working, with a speed), user also needs
-  `shopfloor.machine.change.approve`; kept in the draft's summary, and applying it makes a normal machine change. Touch and keyboard use Urgent insert.
+  `shopfloor.machine.change.approve`; kept in the draft's summary, and applying it makes a normal machine change. Touch and keyboard use Put first.
   The list of a machine (`MachineJobsDialog`, any day) has the same with a handle per job: drag it to the top, or press it.
   Drag logic for both: `queue-drag.tsx`.
+- **Replan, Put first and schedule settings (2026-12-28, user request; replaces the Auto schedule and Urgent insert forms):**
+  Replan (Machine Schedule) calculates at once and shows the review; leaving it undecided discards the draft. Put first is on the
+  Job Order (`WipDialog` and the Job Order page, `canPutFirst()`) and asks only the reason; the cut-queue journey also asks which Job Order.
+  Days ahead, frozen window and QC and packing hours are one row (`schedule_settings`, `schedule-settings.ts`, Settings button), read by
+  every calculation: never an entry or a parameter of one. Put first ignores the frozen window for its own run only. On screen say Replan and
+  Put first; "auto schedule" in these notes = the same calculation. The plan still doesn't follow a breakdown, priority, shift or speed change by itself.
 - **Production time (2026-12-08, user request):** no production in a break,
   during a breakdown or outside the shifts. `workedSpans()` (`calendar.rules.ts`)
   is the one rule for sessions: timeline, session list and utilisation use it
@@ -307,7 +313,7 @@ Run typecheck, test and build before declaring work done.
   Scheduler rules behind it: `expectedOutput()` (a short step carries on to the
   next), later jobs fill idle machine time, one die never on two Job Orders at
   once (`Process.usesDie`), late = last step + `finishHours` (QC and packing,
-  kept from the applied run).
+  from the schedule settings).
 - **Machine down on the schedule (2026-12-08):** `openDowntime()` is the one
   source (board `downtime`, delivery `down`, scheduler `availableFrom`).
   `machine_breakdowns.expected_ready_at` (`shopfloor.breakdown.release`) lets

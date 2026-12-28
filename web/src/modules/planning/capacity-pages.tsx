@@ -202,7 +202,7 @@ export function ShiftCalendarPage() {
     <>
       <PageHeader
         title="Shift Calendar"
-        description="When the plant works. Auto schedule only plans jobs inside these hours."
+        description="When the plant works. The schedule only plans jobs inside these hours."
         crumbs={[{ label: "Master Data" }, { label: "Shift Calendar" }]}
         actions={manage && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setEditing("new")}>New shift</Button>}
       />

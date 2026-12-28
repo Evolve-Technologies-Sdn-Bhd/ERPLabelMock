@@ -2,23 +2,24 @@ import { Router } from "express";
 import { z } from "zod";
 import type { Deps } from "../../deps";
 import { DAY_KEY } from "../../lib/day";
-import { body, idParam, ok, params, query } from "../../lib/http";
+import { body, changes, idParam, ok, params, query } from "../../lib/http";
 import { requireAnyPermission, requirePermission } from "../../middleware/auth";
 import { requireUser } from "../../middleware/context";
 import { cancelInterruption, interruptionsForBoard } from "../shopfloor/cut-queue.service";
 import { SHOPFLOOR_TX } from "../shopfloor/session.service";
 import { deliveryCheck } from "./delivery.service";
+import { saveScheduleSettings, scheduleSettings } from "./schedule-settings";
 import { applyRun, boardDowntime, boardDays, boardSessions, createRun, currentRun, discardRun, liveForecast, machineJobs, runView } from "./schedule.service";
 
 /**
  * Production schedule (Planning › Machine Schedule).
- * Auto schedule and urgent insert both create a DRAFT run; the planner
+ * Replan and Put first both create a DRAFT run; the planner
  * reviews it and applies or discards it.
  */
-const runOptions = z.object({
-  horizonDays: z.number().int().min(1).max(60).default(14),
-  frozenHours: z.number().min(0).max(72).default(0),
-  finishHours: z.number().min(0).max(240).optional(),
+const settingsSchema = z.object({
+  horizonDays: z.number({ message: "Enter 1 to 60 days" }).int("Enter whole days").min(1, "Enter 1 to 60 days").max(60, "Enter 1 to 60 days"),
+  frozenHours: z.number({ message: "Enter 0 to 72 hours" }).min(0, "Enter 0 to 72 hours").max(72, "Enter 0 to 72 hours"),
+  finishHours: z.number({ message: "Enter 0 to 240 hours" }).min(0, "Enter 0 to 240 hours").max(240, "Enter 0 to 240 hours"),
 });
 
 export function scheduleRoutes(deps: Deps) {
@@ -75,11 +76,18 @@ export function scheduleRoutes(deps: Deps) {
     res.json(ok(await runView(db, id)));
   });
 
-  /** Auto schedule: calculate a draft for every open Job Order. */
+  r.get("/schedule/settings", VIEW, async (_req, res) => {
+    res.json(ok(await scheduleSettings(db)));
+  });
+  r.patch("/schedule/settings", requirePermission("planning.schedule.manage"), async (req, res) => {
+    const input = changes(req, settingsSchema.partial());
+    res.json(ok(await db.$transaction((tx) => saveScheduleSettings(tx, req.ctx, requireUser(req), input))));
+  });
+
+  /** Replan: calculate a draft for every open Job Order with the schedule settings. */
   r.post("/schedule/runs", requirePermission("planning.schedule.manage"), async (req, res) => {
     const user = requireUser(req);
-    const opts = body(req, runOptions);
-    const run = await db.$transaction((tx) => createRun(tx, req.ctx, user, deps.now(), opts, null), { timeout: 30_000 });
+    const run = await db.$transaction((tx) => createRun(tx, req.ctx, user, deps.now(), null), { timeout: 30_000 });
     res.status(201).json(ok(await runView(db, run.id)));
   });
 
@@ -89,11 +97,11 @@ export function scheduleRoutes(deps: Deps) {
     res.json(ok(await db.$transaction((tx) => cancelInterruption(tx, req.ctx, id, deps.now()), SHOPFLOOR_TX)));
   });
 
-  /** Urgent insert: a draft with this Job Order at the front of the queue, and its impact. `move` = one of its steps goes to another machine and stays there. */
+  /** Put first: a draft with this Job Order at the front of the queue, and its impact. `move` = one of its steps goes to another machine and stays there. */
   r.post("/schedule/urgent", requirePermission("planning.schedule.urgent"), async (req, res) => {
     const user = requireUser(req);
-    const input = body(req, runOptions.extend({ workOrderId: z.uuid({ message: "Choose a Job Order" }), reason: z.string().trim().min(3, "Enter the reason").max(500), move: z.object({ woProcessId: z.uuid(), machineId: z.uuid() }).optional() }));
-    const run = await db.$transaction((tx) => createRun(tx, req.ctx, user, deps.now(), input, { workOrderId: input.workOrderId, reason: input.reason, move: input.move }), { timeout: 30_000 });
+    const input = body(req, z.object({ workOrderId: z.uuid({ message: "Choose a Job Order" }), reason: z.string().trim().min(3, "Enter the reason").max(500), move: z.object({ woProcessId: z.uuid(), machineId: z.uuid() }).optional() }));
+    const run = await db.$transaction((tx) => createRun(tx, req.ctx, user, deps.now(), { workOrderId: input.workOrderId, reason: input.reason, move: input.move }), { timeout: 30_000 });
     res.status(201).json(ok(await runView(db, run.id)));
   });
 

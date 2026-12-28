@@ -5,7 +5,7 @@ import type { SystemFlow } from "@/config/user-flows";
 import { NewPjoJourneyPage } from "@/modules/planning/new-pjo-journey";
 import { PjoListPage } from "@/modules/planning/order-pages";
 import { useScheduleBoard, useScheduleRun } from "@/modules/planning/schedule-api";
-import { AutoDialog, ReviewDialog, RunStrip, UnscheduledList, UrgentDialog } from "@/modules/planning/schedule-page";
+import { PutFirstDialog, ReviewDialog, RunStrip, UnscheduledList, useReplan } from "@/modules/planning/schedule-page";
 import { EmbeddedStep, FlowEnd, FlowShell, InlineStep, StepNav, StepResult, useFlowParams, type Carry } from "./shell";
 
 /**
@@ -21,15 +21,31 @@ export function ReviewRunStep({ runId, onDecided }: { runId: string; onDecided: 
   );
 }
 
+/** One press calculates a new draft with the schedule settings. */
+function ReplanStep({ onBack, onDone }: { onBack: () => void; onDone: (runId: string) => void }) {
+  const replan = useReplan(onDone);
+  return (
+    <>
+      <Card title="Calculate a new plan">
+        <p className="text-sm">Every open step of the released Job Orders gets the machine that finishes it earliest: urgent and high priority first, then the earliest required date. Running steps stay where they are. You check the result before it is applied.</p>
+      </Card>
+      <StepNav
+        onBack={onBack}
+        extra={
+          <Button variant="primary" loading={replan.pending} onClick={replan.start}>
+            Replan
+          </Button>
+        }
+      />
+    </>
+  );
+}
+
 /** Calculate + review + result of one auto-schedule run, inside a step (breakdown / maintenance flows). */
 export function RescheduleInline({ flow, carry, runId, setRun, onCancel }: { flow: SystemFlow; carry?: Carry; runId: string; setRun: (id: string | null) => void; onCancel: () => void }) {
   const run = useScheduleRun(runId || null);
   if (!runId)
-    return (
-      <InlineStep>
-        <AutoDialog onClose={onCancel} onDone={setRun} />
-      </InlineStep>
-    );
+    return <ReplanStep onBack={onCancel} onDone={setRun} />;
   if (run.data && run.data.status !== "DRAFT") return <RunDecided flow={flow} carry={carry} status={run.data.status} runNo={run.data.runNo} onAgain={() => setRun(null)} />;
   return <ReviewRunStep runId={runId} onDecided={() => void run.refetch()} />;
 }
@@ -106,9 +122,7 @@ export function PlannerFlow({ flow }: { flow: SystemFlow }) {
         </>
       )}
       {step === "schedule" && (
-        <InlineStep>
-          <AutoDialog onClose={() => go("order")} onDone={(id) => go("review", { run: id })} />
-        </InlineStep>
+        <ReplanStep onBack={() => go("order")} onDone={(id) => go("review", { run: id })} />
       )}
       {step === "review" && runId && <ReviewRunStep runId={runId} onDecided={() => go("follow")} />}
       {step === "follow" && (
@@ -123,7 +137,7 @@ export function PlannerFlow({ flow }: { flow: SystemFlow }) {
   );
 }
 
-// ----- Cut queue (urgent insert) ------------------------------------------------
+// ----- Cut queue (Put first) ------------------------------------------------
 
 export function CutQueueFlow({ flow }: { flow: SystemFlow }) {
   const navigate = useNavigate();
@@ -135,7 +149,7 @@ export function CutQueueFlow({ flow }: { flow: SystemFlow }) {
     <FlowShell flow={flow} current={step} finished={step === "done" && run.data?.status === "APPLIED"} onSelect={(s) => p.set({ step: s })} locked={(s) => (s !== "choose" && !runId) || (s === "done" && (!run.data || run.data.status === "DRAFT"))}>
       {step === "choose" && (
         <InlineStep>
-          <UrgentDialog onClose={() => navigate("/flows")} onDone={(id) => p.set({ step: "review", run: id })} />
+          <PutFirstDialog onClose={() => navigate("/flows")} onDone={(id) => p.set({ step: "review", run: id })} />
         </InlineStep>
       )}
       {step === "review" && runId && <ReviewRunStep runId={runId} onDecided={() => p.set({ step: "done" })} />}
@@ -181,9 +195,7 @@ export function RescheduleFlow({ flow }: { flow: SystemFlow }) {
           </div>
         ))}
       {step === "calculate" && (
-        <InlineStep>
-          <AutoDialog onClose={() => p.set({ step: "check" })} onDone={(id) => p.set({ step: "review", run: id })} />
-        </InlineStep>
+        <ReplanStep onBack={() => p.set({ step: "check" })} onDone={(id) => p.set({ step: "review", run: id })} />
       )}
       {step === "review" && runId && <ReviewRunStep runId={runId} onDecided={() => p.set({ step: "done" })} />}
       {step === "done" && run.data && <RunDecided flow={flow} status={run.data.status} runNo={run.data.runNo} onAgain={() => p.set({ step: "calculate", run: null })} />}

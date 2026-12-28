@@ -29,10 +29,10 @@ const SCHEDULE = "/planning/machine-schedule";
 
 /** One notification for all Job Orders with the same problem. */
 const GROUPS = [
-  { code: "BEHIND", severity: "high", type: "Behind the plan", role: "Production Supervisor", action: "Run Auto schedule", path: `${SCHEDULE}?open=auto` },
+  { code: "BEHIND", severity: "high", type: "Behind the plan", role: "Production Supervisor", action: "Replan", path: `${SCHEDULE}?open=auto` },
   { code: "NOT_PLANNABLE", severity: "medium", type: "Can't be planned", role: "Production Planner", action: "See what is missing", path: null },
   { code: "WAITING_FOR_MATERIAL", severity: "medium", type: "Waiting for material", role: "Material Controller", action: "See the Job Orders", path: null },
-  { code: "NOT_IN_PLAN", severity: "medium", type: "Not in the applied plan", role: "Production Planner", action: "Run Auto schedule", path: `${SCHEDULE}?open=auto` },
+  { code: "NOT_IN_PLAN", severity: "medium", type: "Not in the applied plan", role: "Production Planner", action: "Replan", path: `${SCHEDULE}?open=auto` },
   { code: "ON_HOLD", severity: "medium", type: "On hold", role: "Production Supervisor", action: "Solve the problem and release the hold", path: null },
 ] as const;
 
@@ -64,7 +64,7 @@ export async function notifications(deps: Deps, user: AuthUser, alerts: Alert[])
 
     if (can("planning.schedule.manage") || can("planning.schedule.urgent"))
       for (const d of await db.scheduleRun.findMany({ where: { status: "DRAFT" }, orderBy: { createdAt: "desc" }, take: 5, select: { id: true, runNo: true, kind: true, createdAt: true } }))
-        add({ key: `draft-${d.id}`, severity: "medium", type: "Draft plan", record: d.runNo, reason: `${d.kind === "URGENT_INSERT" ? "Urgent insert" : "Auto schedule"} calculated, but not applied or discarded.`, at: d.createdAt, role: "Production Planner", action: "Review the draft", path: `${SCHEDULE}?review=${d.id}`, detail: { kind: "draft", id: d.id } });
+        add({ key: `draft-${d.id}`, severity: "medium", type: "Draft plan", record: d.runNo, reason: `${d.kind === "URGENT_INSERT" ? "Put first" : "Replan"} calculated, but not applied or discarded.`, at: d.createdAt, role: "Production Planner", action: "Review the draft", path: `${SCHEDULE}?review=${d.id}`, detail: { kind: "draft", id: d.id } });
 
     // The plan changed by itself: tell the planner for a day.
     const plan = await currentRun(db);

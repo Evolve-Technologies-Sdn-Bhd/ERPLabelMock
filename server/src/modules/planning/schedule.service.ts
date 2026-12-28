@@ -16,26 +16,21 @@ import { loadCalendar } from "./capacity.routes";
 import { hmMinutes, workedSpans, workingSpans, workWindows } from "./calendar.rules";
 import { buildSchedule, compareJobs, machinesFor, type InterruptInput, type JobInput, type KeptOp, type MachineInput, type Priority, type ScheduleResult, type StepInput } from "./schedule.rules";
 import { BOM_CODE, partCodeOf } from "../bom/art-no";
+import { scheduleSettings, type ScheduleSettings } from "./schedule-settings";
 import { waitingForMaterial } from "./start-gate";
 
 /**
  * Production schedule: every calculation is stored as a run (DRAFT preview),
  * the planner applies one (it supersedes the previous APPLIED run) or
- * discards it. Urgent insert = a run that puts one Job Order at the front of
+ * discards it. Put first (URGENT_INSERT) = a run that puts one Job Order at the front of
  * the queue; applying it also raises that Job Order to URGENT. It starts after
  * the job running now: a running job is never stopped (user request 2026-12-23).
  * Material that arrives applies a run by itself (auto-schedule.service.ts).
  */
 const NO_WORKING_TIME = "There is no working time in the horizon. Set up the shifts (Master Data › Shift Calendar) first.";
 
-export interface RunOptions {
-  /** Days ahead to plan (working windows are taken from the shift calendar). */
-  horizonDays: number;
-  /** Operations of the applied plan starting within this many hours keep their machine and order. */
-  frozenHours: number;
-  /** Working hours for QC and packing after the last step (not given = as in the applied plan). */
-  finishHours?: number;
-}
+/** QC and packing hours always come from the schedule settings. */
+type RunOptions = Pick<ScheduleSettings, "horizonDays" | "frozenHours">;
 
 type Db = DbOrTx;
 
@@ -192,7 +187,7 @@ export async function loadScheduleInput(db: Db, now: Date, opts: RunOptions, urg
 
   const frozenUntil = new Date(now.getTime() + opts.frozenHours * 3_600_000);
   const applied = await currentRun(db);
-  const finishHours = opts.finishHours ?? (applied?.summary as { finishHours?: number } | undefined)?.finishHours ?? 0;
+  const { finishHours } = await scheduleSettings(db);
   const appliedOps = applied ? await db.scheduleOperation.findMany({ where: { runId: applied.id }, orderBy: { plannedStart: "asc" } }) : [];
   // No frozen window = only running steps are kept (they never move).
   // A split step is kept on its first machine; its share for a second one is worked out again.
@@ -315,11 +310,13 @@ export async function createRun(
   ctx: RequestContext,
   user: AuthUser,
   now: Date,
-  opts: RunOptions,
   urgent: { workOrderId: string; reason: string; move?: { woProcessId: string; machineId: string } } | null,
   /** Made by the system: why. */
   automatic?: string,
 ) {
+  const settings = await scheduleSettings(tx);
+  // Put first is a person's decision with its impact shown: it also goes before frozen steps. Only for this run, the setting stays.
+  const opts: RunOptions = { horizonDays: settings.horizonDays, frozenHours: urgent ? 0 : settings.frozenHours };
   const input = await loadScheduleInput(tx, now, opts, urgent?.workOrderId ?? null);
   if (!input.windows.length) throw errors.rule("NO_WORKING_TIME", NO_WORKING_TIME);
   const waits = urgent && input.jobs.find((j) => j.workOrderId === urgent.workOrderId)?.waitingFor;
@@ -347,7 +344,7 @@ export async function createRun(
       frozenUntil: input.frozenUntil,
       urgentWorkOrderId: urgent?.workOrderId ?? null,
       reason: urgent?.reason ?? automatic?.slice(0, 500) ?? null,
-      summary: JSON.parse(JSON.stringify(summarize(result, input.machineRows, { horizonDays: opts.horizonDays, frozenHours: opts.frozenHours, finishHours: input.finishHours, basedOnRunId: input.applied?.id ?? null, impact, move, automatic: !!automatic }))),
+      summary: JSON.parse(JSON.stringify(summarize(result, input.machineRows, { ...settings, basedOnRunId: input.applied?.id ?? null, impact, move, automatic: !!automatic }))),
       createdById: user.id,
     },
   });

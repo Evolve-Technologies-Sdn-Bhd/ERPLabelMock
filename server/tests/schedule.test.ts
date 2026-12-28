@@ -338,7 +338,7 @@ describe("auto schedule", () => {
     await continuousShifts();
     await w.op.post("/planning/schedule/runs", {}).expect(403);
 
-    const draft = (await w.planner.post("/planning/schedule/runs", { horizonDays: 7 }).expect(201)).body.data;
+    const draft = (await w.planner.post("/planning/schedule/runs", {}).expect(201)).body.data;
     expect(draft).toMatchObject({ status: "DRAFT", kind: "AUTO" });
     const ops = draft.operations as Op[];
     const pr = ops.find((o) => o.process === "Printing")!;
@@ -403,7 +403,8 @@ describe("auto schedule", () => {
       expect(queue[0]).toMatchObject({ woNo: wo.woNo, plan: { seq: 1 } });
     }
     // Planning again keeps it split (frozen window included).
-    const again = (await w.planner.post("/planning/schedule/runs", { frozenHours: 8 }).expect(201)).body.data;
+    await w.planner.patch("/planning/schedule/settings", { frozenHours: 8 }).expect(200);
+    const again = (await w.planner.post("/planning/schedule/runs", {}).expect(201)).body.data;
     expect((again.operations as { woProcessId: string }[]).filter((o) => o.woProcessId === printStep)).toHaveLength(2);
   });
 });
@@ -486,8 +487,8 @@ describe("delivery check", () => {
   const check = async () => (await w.planner.get("/planning/schedule/delivery").expect(200)).body.data as { counts: Record<string, number>; jobs: Job[]; orders: { missing: string }[] };
   const codes = (j: Job | undefined) => j!.issues.map((i) => i.code);
   const of = async (wo: { woNo: string }) => (await check()).jobs.find((j) => j.woNo === wo.woNo)!;
-  const apply = async (input: object = {}) => {
-    const run = (await w.planner.post("/planning/schedule/runs", input).expect(201)).body.data;
+  const apply = async () => {
+    const run = (await w.planner.post("/planning/schedule/runs", {}).expect(201)).body.data;
     await w.planner.post(`/planning/schedule/runs/${run.id}/apply`).expect(200);
     return run;
   };
@@ -534,11 +535,9 @@ describe("delivery check", () => {
     expect((await of(big)).issues[0]).toMatchObject({ code: "NO_TIME" });
     expect((await of(front)).state).not.toBe("LATE");
     const ready = (await of(front)).readyAt!;
-    const run = await apply({ finishHours: 10 });
-    expect(run.summary.finishHours).toBe(10);
-    expect(ms((await of(front)).readyAt!) - ms(ready)).toBe(600 * MIN);
-    // The next run keeps the setting.
+    await w.planner.patch("/planning/schedule/settings", { finishHours: 10 }).expect(200);
     expect((await apply()).summary.finishHours).toBe(10);
+    expect(ms((await of(front)).readyAt!) - ms(ready)).toBe(600 * MIN);
   });
 
   it("plans the next step for what the step before really gave and flags the short quantity", async () => {
@@ -656,7 +655,46 @@ describe("a Job Order belongs to its planned machine", () => {
   });
 });
 
-describe("urgent insert (cut queue)", () => {
+describe("schedule settings", () => {
+  const read = async () => (await w.sup.get("/planning/schedule/settings").expect(200)).body.data;
+
+  it("are kept once: a plan never changes them, and only a planner may", async () => {
+    await continuousShifts();
+    await rates();
+    await newWo(w.pjo, 1000, [w.print]);
+    expect(await read()).toEqual({ horizonDays: 14, frozenHours: 0, finishHours: 0 });
+    await w.sup.patch("/planning/schedule/settings", { frozenHours: 4 }).expect(403);
+    await w.planner.patch("/planning/schedule/settings", { horizonDays: 0 }).expect(422);
+    await w.planner.patch("/planning/schedule/settings", { frozenHours: null }).expect(422);
+    await w.planner.patch("/planning/schedule/settings", { horizonDays: 21, frozenHours: 4, finishHours: 2.5 }).expect(200);
+    // Only what was sent changes.
+    await w.planner.patch("/planning/schedule/settings", { horizonDays: 20 }).expect(200);
+    const saved = { horizonDays: 20, frozenHours: 4, finishHours: 2.5 };
+    // Figures sent with a calculation are not used.
+    const run = (await w.planner.post("/planning/schedule/runs", { horizonDays: 7, frozenHours: 0, finishHours: 0 }).expect(201)).body.data;
+    expect(run.summary).toMatchObject(saved);
+    await w.planner.post(`/planning/schedule/runs/${run.id}/apply`).expect(200);
+    expect(await read()).toEqual(saved);
+    expect(await t.db.auditLog.count({ where: { action: "SCHEDULE_SETTINGS_UPDATED" } })).toBe(2);
+  });
+
+  it("start with those of the applied plan, also after a job was put first", async () => {
+    await continuousShifts();
+    await rates();
+    const a = await newWo(w.pjo, 1000, [w.print]);
+    const run = (await w.planner.post("/planning/schedule/runs", {}).expect(201)).body.data;
+    await w.planner.post(`/planning/schedule/runs/${run.id}/apply`).expect(200);
+    // As a plan applied before the settings had their own place.
+    const was = { horizonDays: 30, frozenHours: 6, finishHours: 8 };
+    await t.db.scheduleRun.update({ where: { id: run.id }, data: { summary: { ...run.summary, ...was } } });
+    expect(await read()).toEqual(was);
+    const first = (await w.sup.post("/planning/schedule/urgent", { workOrderId: a.id, reason: "Rush" }).expect(201)).body.data;
+    await w.sup.post(`/planning/schedule/runs/${first.id}/apply`).expect(200);
+    expect(await read()).toEqual(was);
+  });
+});
+
+describe("put first (cut queue)", () => {
   it("previews the impact, moves the urgent job first and raises its priority", async () => {
     await continuousShifts();
     await rates();
@@ -696,7 +734,7 @@ describe("urgent insert (cut queue)", () => {
     await w.sup.post("/planning/schedule/runs", {}).expect(403);
   });
 
-  it("doesn't cut ahead of frozen work or a running job", async () => {
+  it("goes after the running job and before frozen steps, and leaves the settings alone", async () => {
     await continuousShifts();
     await rates();
     const a = await newWo(w.pjo, 1000, [w.print]);
@@ -707,19 +745,26 @@ describe("urgent insert (cut queue)", () => {
     // A is running on FX-01 now.
     await w.op.post("/shopfloor/check-in", { machineId: w.fx1, workOrderId: a.id, clientTxnId: randomUUID() }).expect(201);
     t.clock.advance(5 * MIN);
-    // B starts within the next 30 minutes in the applied plan, so it keeps its place; C comes after it.
-    const urgent = (await w.sup.post("/planning/schedule/urgent", { workOrderId: c.id, reason: "Rush", frozenHours: 0.5 }).expect(201)).body.data;
-    const order = (urgent.operations as Op[]).sort((x, y) => x.seq - y.seq);
+    await w.planner.patch("/planning/schedule/settings", { frozenHours: 0.5 }).expect(200);
+    // B starts within the next 30 minutes in the applied plan: Replan keeps it, even before a more urgent C.
+    await w.admin.put(`/planning/work-orders/${c.id}/priority`, { priority: "HIGH", reason: "Customer call" }).expect(200);
+    const replan = (await w.planner.post("/planning/schedule/runs", {}).expect(201)).body.data;
+    const order = (replan.operations as Op[]).sort((x, y) => x.seq - y.seq);
     expect(order.map((o) => [o.woNo, o.frozen])).toEqual([
       [a.woNo, true],
       [b.woNo, true],
       [c.woNo, false],
     ]);
     expect(order[0]!.setupMinutes).toBe(0);
-    // Without a frozen window C goes straight after the running job, even
-    // when B's planned start has already passed (B never started).
+    // Put first is a person's decision: C goes straight after the running job.
+    const first = async () => (await w.sup.post("/planning/schedule/urgent", { workOrderId: c.id, reason: "Rush" }).expect(201)).body.data;
+    const orderOf = (r: { operations: Op[] }) => r.operations.sort((x, y) => x.seq - y.seq).map((o) => o.woNo);
+    expect(orderOf(await first())).toEqual([a.woNo, c.woNo, b.woNo]);
+    // Also when B's planned start has already passed (B never started).
     t.clock.advance(30 * MIN);
-    const nofreeze = (await w.sup.post("/planning/schedule/urgent", { workOrderId: c.id, reason: "Rush" }).expect(201)).body.data;
-    expect((nofreeze.operations as Op[]).sort((x, y) => x.seq - y.seq).map((o) => o.woNo)).toEqual([a.woNo, c.woNo, b.woNo]);
+    const late = await first();
+    expect(orderOf(late)).toEqual([a.woNo, c.woNo, b.woNo]);
+    await w.sup.post(`/planning/schedule/runs/${late.id}/apply`).expect(200);
+    expect((await w.planner.get("/planning/schedule/settings").expect(200)).body.data).toEqual({ horizonDays: 14, frozenHours: 0.5, finishHours: 0 });
   });
 });

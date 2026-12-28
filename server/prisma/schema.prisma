@@ -1460,6 +1460,18 @@ model ScheduleRun {
   @@map("schedule_runs")
 }
 
+/// How the production schedule is calculated: one row, used by every calculation.
+model ScheduleSetting {
+  id          String   @id @db.VarChar(20)
+  horizonDays Int      @map("horizon_days")
+  frozenHours Decimal  @map("frozen_hours") @db.Decimal(5, 2)
+  finishHours Decimal  @map("finish_hours") @db.Decimal(6, 2)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+  updatedById String?  @map("updated_by") @db.Char(36)
+
+  @@map("schedule_settings")
+}
+
 /// One Job Order route step planned on a machine in a run.
 model ScheduleOperation {
   id           String           @id @default(uuid()) @db.Char(36)

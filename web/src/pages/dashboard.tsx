@@ -245,7 +245,7 @@ function Kpis({ d, period }: { d: Dash; period: Period }) {
     { show: k.completed !== undefined, icon: CheckCircle2, label: `Completed ${PERIOD_LABEL[period].toLowerCase()}`, value: k.completed ?? 0, hint: "Orders confirmed complete", to: `/planning/production-job-order?jobStatus=COMPLETED&completedFrom=${localDay(d.period.from)}`, tone: "success" },
     { show: k.overdue !== undefined, icon: CalendarClock, label: "Overdue orders", value: k.overdue ?? 0, hint: `${d.jobs?.dueToday ?? 0} due today, ${d.jobs?.dueWeek ?? 0} this week`, to: "/planning/production-job-order?due=overdue", tone: k.overdue ? "danger" : "success" },
     { show: k.pendingMrs !== undefined, icon: Truck, label: "MRS waiting for material", value: k.pendingMrs ?? 0, hint: `${d.material?.partiallyIssued ?? 0} partly issued`, to: "/planning/material-requisition-sheet?status=OPEN,PARTIALLY_ISSUED&activeJob=1", tone: k.pendingMrs ? "warning" : undefined },
-    { show: k.activeWip !== undefined, icon: Layers, label: "Steps being worked on", value: k.activeWip ?? 0, hint: d.wip ? `${d.wip.running} running, ${d.wip.waiting} waiting` : "", to: "/shopfloor/machine-output-control?tab=history&status=RUNNING" },
+    { show: k.activeWip !== undefined, icon: Layers, label: "Steps being worked on", value: k.activeWip ?? 0, hint: d.wip ? `${d.wip.running} running, ${d.wip.waiting} waiting` : "", to: "/shopfloor/check-in-out?status=RUNNING" },
     { show: k.pendingQc !== undefined, icon: ClipboardCheck, label: "QC lots pending", value: k.pendingQc ?? 0, hint: `${d.quality?.lots.reduce((a, l) => a + l.onHold, 0) ?? 0} on hold`, to: qcPath, tone: d.quality?.lots.some((l) => l.onHold) ? "warning" : undefined },
   ];
   return <FigureCards figures={cards.filter((c) => c.show)} />;
@@ -623,7 +623,7 @@ function Wip({ wip, filtered, className }: { wip: NonNullable<Dash["wip"]>; filt
         </span>
       }
       actions={
-        <Link to="/shopfloor/machine-output-control?tab=history" className="text-sm text-primary hover:underline">
+        <Link to="/shopfloor/check-in-out" className="text-sm text-primary hover:underline">
           Check In/Out
         </Link>
       }

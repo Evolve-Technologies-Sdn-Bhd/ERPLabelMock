@@ -39,7 +39,7 @@ const num = (n: number | string) => Number(n).toLocaleString("en-US", { maximumF
 const hours = (min: number) => (min < 60 ? `${Math.round(min)} min` : min < 2880 ? `${Math.round(min / 6) / 10} h` : `${Math.round(min / 1440)} days`);
 const clock = (d: Date) => `${dayKey(d)} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 const FIX: Record<UnscheduledReason, { action: string; path: string | null }> = {
-  NO_MACHINE: { action: "Release a machine from repair, or change the category on the Master Card", path: "/shopfloor/machine-output-control?tab=breakdowns" },
+  NO_MACHINE: { action: "Release a machine from repair, or change the category on the Master Card", path: "/shopfloor/machine-downtime" },
   NO_RATE: { action: "Enter the machine speed", path: "/master-data/machine" },
   UNIT_MISMATCH: { action: "Complete the die data on the Master Card, or enter the speed in the same unit", path: "/master-data/machine" },
   BEYOND_HORIZON: { action: "Add shifts or machines, or agree a new date", path: "/master-data/shift-calendar" },
@@ -157,12 +157,12 @@ export async function deliveryCheck(db: DbOrTx, now: Date) {
       const halt = stuckOn.get(p.id);
       const planned = down.find((x) => (!x.expectedReadyAt || x.estimatePassed) && x.waiting.some((s) => s.woProcessId === p.id));
       if (planned) add("PLANNED_DOWN", "risk", `${p.process.name} is planned on ${planned.machineCode}, which is down.`, "Replan", null);
-      if (p.changes.length) add("MACHINE_CHANGE", "risk", `A machine change for ${p.process.name} waits for approval; nobody can check in.`, "Approve or reject it", "/shopfloor/machine-output-control?tab=changes");
+      if (p.changes.length) add("MACHINE_CHANGE", "risk", `A machine change for ${p.process.name} waits for approval; nobody can check in.`, "Approve or reject it", "/shopfloor/machine-change");
       else if (halt) {
         const { m: d, s } = halt;
         const back = d.estimatePassed ? "the expected repair time has passed" : d.expectedReadyAt ? `expected back ${clock(d.expectedReadyAt)}` : "no repair time known";
         const choice = !s.best ? "" : s.best.move ? ` Moving it to ${s.best.code} would end it ${clock(s.best.end)}.` : " Waiting for the repair is quicker than moving it.";
-        add("MACHINE_DOWN", "risk", `${s.process} is stopped with ${num(s.left)} ${s.uom} left: ${d.machineCode} is down since ${clock(d.since)}, ${back}.${choice}`, s.best?.move ? "Change the machine" : "Repair the machine", s.best?.move ? undefined : "/shopfloor/machine-output-control?tab=breakdowns");
+        add("MACHINE_DOWN", "risk", `${s.process} is stopped with ${num(s.left)} ${s.uom} left: ${d.machineCode} is down since ${clock(d.since)}, ${back}.${choice}`, s.best?.move ? "Change the machine" : "Repair the machine", s.best?.move ? undefined : "/shopfloor/machine-downtime");
       } else if (p.assignedMachineId && p.status !== "RUNNING" && !p.allowSplit && (!m || BLOCKED_MACHINE.has(m.status)))
         add("MACHINE_DOWN", "risk", `${p.process.name} belongs to ${m ? `${m.code}, which is in ${m.status.toLowerCase()}` : "a deactivated machine"}.`, "Change the machine, or repair it");
     }

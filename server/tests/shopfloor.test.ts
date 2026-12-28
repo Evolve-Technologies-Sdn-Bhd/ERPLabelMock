@@ -408,6 +408,24 @@ describe("handheld start screen (2026-12-24)", () => {
     await w.op.get("/shopfloor/handheld/scan/NOPE").expect(404);
   });
 
+  it("sends a job with every process done to its OQC, not to a machine", async () => {
+    const oqc = async () => (await scan(w.admin, w.wo.woNo).expect(200)).body.data.oqc;
+    const run = async (machineId: string) => {
+      const s = (await checkIn(w.op, machineId).expect(201)).body.data.sessionId;
+      await checkOut(w.op, s, { type: "COMPLETED", totalGood: 1000 }).expect(200);
+    };
+    expect(await oqc()).toBeNull();
+    await run(w.machines.fx1);
+    // Slitting is still to do.
+    expect(await oqc()).toBeNull();
+    await run(w.machines.sl1);
+    expect(await oqc()).toEqual({ open: [], offer: true, latest: null });
+    const lot = (await w.admin.post("/qc/oqc", { workOrderId: w.wo.id, qty: 1000 }).expect(201)).body.data.id;
+    expect(await oqc()).toEqual({ open: [lot], offer: false, latest: lot });
+    await w.admin.post(`/qc/inspections/${lot}/check-out`, { results: [], defects: [] }).expect(200);
+    expect(await oqc()).toEqual({ open: [], offer: false, latest: lot });
+  });
+
   it("refuses a code the account may not work with, and accounts without the handheld", async () => {
     await t.createUser("mat1", ["MATERIAL_CONTROLLER"]);
     await scan(await t.login("mat1"), "FX-01").expect(403);

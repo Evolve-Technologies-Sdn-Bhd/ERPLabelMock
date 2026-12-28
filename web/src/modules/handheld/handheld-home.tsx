@@ -26,7 +26,13 @@ interface Device {
   name: string | null;
   assignedMachine: { id: string; code: string; name: string } | null;
 }
-type Found = { kind: "machine" | "mrs" | "epc" | "roll" | "iqc" | "oqc"; id: string; code: string } | { kind: "job"; id: string; code: string; machineId: string | null };
+/** OQC of a Job Order with every process done; null = still in production. */
+interface JobOqc {
+  open: string[];
+  offer: boolean;
+  latest: string | null;
+}
+type Found = { kind: "machine" | "mrs" | "epc" | "roll" | "iqc" | "oqc"; id: string; code: string } | { kind: "job"; id: string; code: string; machineId: string | null; oqc: JobOqc | null };
 
 interface Task {
   key: string;
@@ -106,8 +112,10 @@ export function HandheldHome() {
       } else if (f.kind === "roll") navigate(`/hh/rolls?code=${encodeURIComponent(f.code)}`);
       else if (f.kind === "iqc" || f.kind === "oqc") navigate(`/hh/qc/${f.kind}?insp=${f.id}`);
       else if (f.kind === "mrs" || f.kind === "epc") toMaterial(f.code);
+      // Every process done: its OQC, no machine is left to scan.
+      else if (f.kind === "job" && oqcPath(f)) navigate(oqcPath(f)!);
       // Its machine is scanned next, never taken from the plan or from this handheld.
-      else if (work && f.kind === "job") navigate(`/hh/job/${encodeURIComponent(f.code)}`);
+      else if (work) navigate(`/hh/job/${encodeURIComponent(f.code)}`);
       else if (tasks.material.length) toMaterial(f.code);
       else if (can("qc.oqc.inspect")) navigate(`/hh/qc/oqc?do=offer&code=${encodeURIComponent(f.code)}`);
       else setError(`This account has nothing to do with ${f.code}.`);
@@ -117,6 +125,14 @@ export function HandheldHome() {
     } finally {
       setBusy(false);
     }
+  };
+  /** The waiting lot, else offer what is left, else the latest result. Several waiting lots = their list. The OQC screen decides who may offer. */
+  const oqcPath = ({ code, oqc }: Extract<Found, { kind: "job" }>) => {
+    if (!oqc || !tasks.quality.some((t) => t.key === "oqc")) return null;
+    if (oqc.open.length > 1) return "/hh/qc/oqc";
+    if (oqc.open.length) return `/hh/qc/oqc?insp=${oqc.open[0]}`;
+    if (oqc.offer) return `/hh/qc/oqc?do=offer&code=${encodeURIComponent(code)}`;
+    return oqc.latest ? `/hh/qc/oqc?insp=${oqc.latest}` : null;
   };
   const toMaterial = (code: string) => navigate(tasks.material.length === 1 ? tasks.material[0]!.to + `?code=${encodeURIComponent(code)}` : `/hh/module/material?code=${encodeURIComponent(code)}`);
 

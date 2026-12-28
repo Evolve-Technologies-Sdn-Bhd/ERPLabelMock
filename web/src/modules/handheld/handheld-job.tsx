@@ -13,7 +13,7 @@ import { findMachine, scanError, scannedMachine } from "./scanned";
 import type { Dashboard } from "./types";
 import { Alert, ErrorPanel, Loading, Panel, RowInfo, StepBar } from "./ui";
 
-/** A Job Order was scanned: now the machine it runs on, scanned too, never taken from the plan. */
+/** A Job Order was scanned: now the machine it runs on, scanned too, never taken from the plan. Every process done = none is asked for. */
 export function HandheldJob() {
   const { woNo = "" } = useParams();
   const navigate = useNavigate();
@@ -25,6 +25,7 @@ export function HandheldJob() {
   if (!job.data) return job.error ? <ErrorPanel message={(job.error as Error).message} onRetry={home} retryLabel="Back" /> : <Loading />;
   const wo = job.data;
   const step = wo.processes.find((p) => p.status !== "COMPLETED") ?? null;
+  const finished = wo.processes.length > 0 && !step;
   const machine = step?.assignedMachine ?? step?.plannedMachine ?? null;
   const scan = async (code: string) => {
     setBusy(true);
@@ -46,8 +47,14 @@ export function HandheldJob() {
   return (
     <div className="mx-auto w-full max-w-xl space-y-4">
       <ScreenTitle icon={ClipboardList} title="Job Order" onBack={home} />
-      <StepBar steps={START_STEPS} current={1} />
-      <ScanBox label="Scan the machine" placeholder="Machine code" onScan={(c) => void scan(c)} busy={busy} />
+      {finished ? (
+        <Alert tone="success">Every process of this job is done, so no machine is needed. QC handles the finished labels in OQC.</Alert>
+      ) : (
+        <>
+          <StepBar steps={START_STEPS} current={1} />
+          <ScanBox label="Scan the machine" placeholder="Machine code" onScan={(c) => void scan(c)} busy={busy} />
+        </>
+      )}
       {error && <Alert tone="danger">{error}</Alert>}
       {machine && <RowInfo icon={Factory} highlight title={machine.code} sub={`Planned machine for ${step!.process.name}`} />}
       <Panel>

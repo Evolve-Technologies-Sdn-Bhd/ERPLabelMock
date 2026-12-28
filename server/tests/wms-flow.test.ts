@@ -207,6 +207,7 @@ describe("Issue by EPC from the WMS stock", () => {
     await check(mrsId);
     await stock(pp, "L2", 100).expect(201);
     await stock(pp, "L3", 100).expect(201);
+    // Each receipt made its own EPC; these are further labels of the same lots, keyed in.
     const unit = async (lotRef: string, qty: number) => (await store.post("/epc", { materialId: pp, qty, count: 1, lotRef, clientTxnId: randomUUID() }).expect(201)).body.data.units[0].epcNo as string;
     const [a, b, c] = [await unit("L1", 60), await unit("L2", 50), await unit("L3", 50)];
     const lineId = (await request(mrsId)).lines[0].lineId;
@@ -222,5 +223,47 @@ describe("Issue by EPC from the WMS stock", () => {
     await move("return", lineId, { qty: 5, epcNo: b }).expect(201);
     expect((await store.get(`/epc/scan/${b}`).expect(200)).body.data).toMatchObject({ remaining: "35" });
     expect(Number((await lot("L2")).onHandQty)).toBe(85);
+  });
+});
+
+/** Demo rule (user request 2026-12-28): one EPC per material received. */
+describe("EPC made by the receiving", () => {
+  const epcs = async () => (await t.db.epcTag.findMany({ orderBy: [{ createdAt: "asc" }, { epcNo: "asc" }] })).map((x) => ({ epcNo: x.epcNo, qty: Number(x.qty), uom: x.uom, lotRef: x.lotRef, receipt: x.wmsReceiptRef }));
+
+  it("gives each material of a purchase request one EPC over the whole quantity, numbered per material", async () => {
+    const { mrsId } = await order(await label({ "PP-80": 0.01, "INK-Q": 0.01 }));
+    await check(mrsId);
+    const prId = await raise(mrsId);
+    const lines = (await prOf(prId)).lines as { id: string; materialCode: string }[];
+    const at = (code: string) => lines.find((l) => l.materialCode === code)!.id;
+    const got = (await store.post(`/wms/purchase-requests/${prId}/receive`, { lines: [{ lineId: at("PP-80"), qty: 30, lotRef: "L1" }, { lineId: at("INK-Q"), qty: 80, lotRef: "K1" }] }).expect(200)).body.data;
+    expect(got.epcs.map((x: { epcNo: string; qty: string }) => [x.epcNo, x.qty]).sort()).toEqual([["INK-Q-000001", "80"], ["PP-80-000001", "30"]]);
+    t.clock.advance(60_000);
+    await store.post(`/wms/purchase-requests/${prId}/receive`, { lines: [{ lineId: at("PP-80"), qty: 50, lotRef: "L2" }] }).expect(200);
+    expect(await epcs()).toEqual([
+      { epcNo: "INK-Q-000001", qty: 80, uom: "KG", lotRef: "K1", receipt: "PR-2026-00001" },
+      { epcNo: "PP-80-000001", qty: 30, uom: "M2", lotRef: "L1", receipt: "PR-2026-00001" },
+      { epcNo: "PP-80-000002", qty: 50, uom: "M2", lotRef: "L2", receipt: "PR-2026-00001" },
+    ]);
+    const pr = await prOf(prId);
+    expect(pr.lines.find((l: { materialCode: string }) => l.materialCode === "PP-80").lots.map((x: { epcs: string[] }) => x.epcs)).toEqual([["PP-80-000001"], ["PP-80-000002"]]);
+    // Scanned at the issue: lot and quantity come with it. The ink still waits for IQC.
+    const need = (await request(mrsId)).lines as { lineId: string; materialCode: string }[];
+    const line = (code: string) => need.find((l) => l.materialCode === code)!.lineId;
+    await move("issue", line("PP-80"), { qty: 30, epcNo: "PP-80-000001" }).expect(201);
+    await move("issue", line("INK-Q"), { qty: 80, epcNo: "INK-Q-000001" }).expect(422);
+  });
+
+  it("gives stock added by hand one too, in the unit received, and one more when a lot gets more", async () => {
+    const first = (await stock(pp, "L1", 40, "M").expect(201)).body.data;
+    expect(first.epcs).toMatchObject([{ epcNo: "PP-80-000001", qty: "40", uom: "M", lotRef: "L1", wmsReceiptRef: null }]);
+    await stock(pp, "L1", 10, "M").expect(201);
+    expect((await store.get("/wms/stock").expect(200)).body.data).toMatchObject([{ lotRef: "L1", onHand: "50", epcs: ["PP-80-000001", "PP-80-000002"] }]);
+  });
+
+  it("makes no EPC when the receipt is refused", async () => {
+    await stock(ink, "K1", 5, "KG").expect(201);
+    await stock(ink, "K1", 5, "KG").expect(422);
+    expect(await epcs()).toHaveLength(1);
   });
 });

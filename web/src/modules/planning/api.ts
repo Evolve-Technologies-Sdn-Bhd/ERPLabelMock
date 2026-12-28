@@ -91,6 +91,17 @@ export interface SampleLink {
   requestNo: string;
   roundNo: number;
 }
+/** A process of an order: the machines its Master Card allows and the one it is assigned to. */
+export interface PjoStep {
+  seq: number;
+  process: string;
+  available: { id: string; code: string; name: string; status: MachineStatus; hasSpeed: boolean }[];
+  assigned: { id: string; code: string; name: string; status: MachineStatus }[];
+  /** Chosen by the planner, not by the estimate. */
+  chosen: boolean;
+  /** Confirmed at release: a plan does not move it. */
+  locked: boolean;
+}
 export interface PjoRow {
   id: string;
   pjoNo: string;
@@ -114,6 +125,7 @@ export interface PjoRow {
   estimatedStart: string | null;
   estimatedEnd: string | null;
   estimateNote: string | null;
+  machines: PjoStep[];
   job: { status: WoStatus; currentProcess: string | null; processCount: number; completedProcesses: number } | null;
   /** The shopfloor side of an order that has started. */
   progress: {
@@ -157,6 +169,7 @@ export interface PjoDetail {
   salesOrder: { id: string; soNo: string } | null;
   /** Processes of the Master Card's routine; null = chosen at release. */
   route: string[] | null;
+  machines: PjoStep[];
   estimate: { start: string | null; end: string | null; note: string | null; at: string | null };
   plan: { runNo: string; start: string; end: string } | null;
   /** `notRequested` = materials of a released order that no MRS asks for. */
@@ -367,7 +380,7 @@ export const useMachines = (p: { q?: string; status?: string; categoryId?: strin
 export const useDevices = (enabled = true) => useQuery({ queryKey: ["planning", "devices"], queryFn: () => api.get<Device[]>("/planning/handheld-devices"), enabled });
 export const useRoutines = () => useQuery({ queryKey: ["shopfloor", "routines"], queryFn: () => api.get<Routine[]>("/shopfloor/routines") });
 /** Filters of the Production Job Order list, one per column, in the order of its columns; the server applies them. */
-export const PJO_FILTERS = ["pjoNo", "customer", "salesOrder", "customerPo", "partCode", "label", "qtyFrom", "qtyTo", "startFrom", "startTo", "endFrom", "endTo", "requiredFrom", "requiredTo", "priority", "processId", "material", "artworkRev", "bomRev"] as const;
+export const PJO_FILTERS = ["pjoNo", "customer", "salesOrder", "customerPo", "partCode", "label", "qtyFrom", "qtyTo", "startFrom", "startTo", "endFrom", "endTo", "requiredFrom", "requiredTo", "priority", "processId", "availableMachineId", "machineId", "material", "artworkRev", "bomRev"] as const;
 export type PjoFilter = (typeof PJO_FILTERS)[number];
 export const usePjos = (p: Partial<Record<PjoFilter, string>> & { page: number; pageSize?: number; q?: string; status?: string; stage?: PjoStage | "started"; floor?: string; jobStatus?: string; due?: string; completedFrom?: string; completedOn?: string }) =>
   useQuery({ queryKey: ["planning", "pjos", p], queryFn: () => api.list<PjoRow>(`/planning/production-job-orders${qs(p)}`), placeholderData: (prev) => prev });

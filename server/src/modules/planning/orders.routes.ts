@@ -23,6 +23,7 @@ import { isStanding, processQuantities, qtyView } from "../shopfloor/state";
 import { uomCode } from "../bom/uom";
 import { checkUoms } from "../masterdata/references.routes";
 import * as svc from "./orders.service";
+import { assignMachines, machineChoices, pjoMachines, pjosWithMachine } from "./machine-assignment";
 import { appliedDates, refreshEstimates } from "./estimate.service";
 import { customerRequirements } from "./customer-requirements";
 import { productionSheet } from "./production-sheet";
@@ -59,7 +60,7 @@ const pjoSchema = z.object({
   /** The way from before 2026-12-23 (several Job Orders made by hand): only for development and test data. */
   splitJobs: z.boolean().optional(),
 });
-const releaseSchema = z.object({ routineId: z.uuid().optional().nullable(), processIds: z.array(z.uuid()).max(30).optional() });
+const releaseSchema = z.object({ routineId: z.uuid().optional().nullable(), processIds: z.array(z.uuid()).max(30).optional(), machines: machineChoices.optional() });
 const woSchema = z.object({
   pjoId: z.uuid({ message: "Choose a Production Job Order" }),
   quantity: qty,
@@ -110,6 +111,9 @@ const pjoListSchema = listSchema.extend({
   priority: priority.optional(),
   /** Process of the current step. */
   processId: z.uuid().optional(),
+  /** Machine the Master Card allows / the order is assigned to, for any of its processes. */
+  availableMachineId: z.uuid().optional(),
+  machineId: z.uuid().optional(),
   material: z.enum(MATERIAL_FILTERS).optional(),
   artworkRev: wholeNo,
   bomRev: wholeNo,
@@ -249,6 +253,7 @@ export function orderRoutes(deps: Deps) {
     const pjoStatus = statusIn(f.status, PJO_STATUSES);
     const jobStatus = statusIn(f.jobStatus, WO_STATUSES);
     const atProcess = f.processId ? await pjosAtProcess(db, f.processId) : null;
+    const withMachine = f.machineId || f.availableMachineId ? await pjosWithMachine(db, { assigned: f.machineId, available: f.availableMachineId }) : null;
     // Column filters count in the tabs too.
     const search: Prisma.ProductionJobOrderWhereInput = {
       AND: [
@@ -264,6 +269,7 @@ export function orderRoutes(deps: Deps) {
         ...(f.requiredFrom || f.requiredTo ? [{ requiredDate: { ...(f.requiredFrom ? { gte: dateColumn(f.requiredFrom) } : {}), ...(f.requiredTo ? { lte: dateColumn(f.requiredTo) } : {}) } }] : []),
         ...(f.priority ? [{ priority: f.priority }] : []),
         ...(atProcess ? [{ id: { in: atProcess } }] : []),
+        ...(withMachine ? [{ id: { in: withMachine } }] : []),
         ...(f.material ? [materialWhere(f.material)] : []),
         ...(f.artworkRev ? [{ artworkRevision: { revisionNo: f.artworkRev } }] : []),
         ...(f.bomRev ? [{ componentRevision: { revisionNo: f.bomRev } }] : []),
@@ -295,6 +301,7 @@ export function orderRoutes(deps: Deps) {
       db.productionJobOrder.count({ where: { AND: [search, PJO_STAGE.to_finish] } }),
       db.productionJobOrder.count({ where: { AND: [search, PJO_STAGE.completed] } }),
     ]);
+    const machines = await pjoMachines(db, rows.map((p) => p.id));
     const progress = await pjoProgress(db, rows.map((p) => p.id), deps.now());
     res.json(
       ok(
@@ -324,6 +331,8 @@ export function orderRoutes(deps: Deps) {
           estimatedStart: p.estimatedStart,
           estimatedEnd: p.estimatedEnd,
           estimateNote: p.estimateNote,
+          /** Per process: machines the Master Card allows, and the one it is assigned to. */
+          machines: machines.get(p.id) ?? [],
           /** Where the one job of the order stands (null when split or not released). */
           job: jobOf(p),
           /** The shopfloor side of an order that has started (null = not started). */
@@ -357,6 +366,7 @@ export function orderRoutes(deps: Deps) {
       },
     });
     if (!p) throw errors.notFound("Production Job Order");
+    const machines = (await pjoMachines(db, [id])).get(id) ?? [];
     const routine = p.masterCardRevision?.routine;
     // For a product's Part Code, "newer" means a newer released Master Card.
     const linkedProduct = p.product ?? (await db.product.findUnique({ where: { bomId: p.bom.id }, select: { id: true, productCode: true, name: true, currentCardRevNo: true } }));
@@ -384,7 +394,8 @@ export function orderRoutes(deps: Deps) {
         splitJobs: p.splitJobs,
         salesOrder: p.salesOrderLine?.salesOrder ?? null,
         /** Processes of the Master Card's routine; null = the planner chooses them at release. */
-        route: routine?.status === "ACTIVE" && routine.steps.length ? routine.steps.map((s) => s.process.name) : null,
+        route: p.status === "DRAFT" && machines.length ? machines.map((m) => m.process) : routine?.status === "ACTIVE" && routine.steps.length ? routine.steps.map((s) => s.process.name) : null,
+        machines,
         /** Scheduler estimate (material not checked) and the applied plan once the order is in it. */
         estimate: { start: p.estimatedStart, end: p.estimatedEnd, note: p.estimateNote, at: p.estimatedAt },
         plan: await appliedDates(db, p.workOrders.map((w) => w.id)),
@@ -431,6 +442,14 @@ export function orderRoutes(deps: Deps) {
     await checkUoms(db, [{ path: "uom", uom: input.uom }], { allowInactive: true });
     const pjo = await db.$transaction((tx) => svc.updatePjo(tx, actor(req), id, input));
     if (!pjo.splitJobs) await estimate();
+    res.json(ok({ saved: true }));
+  });
+  /** Planner's machines for a draft order; null = automatic again. */
+  r.put("/production-job-orders/:id/machines", requirePermission("planning.pjo.release"), async (req, res) => {
+    const { id } = params(req, idParam);
+    const { machines } = body(req, z.object({ machines: z.array(z.object({ seq: z.number().int().min(1), machineId: z.uuid().nullable() })).min(1).max(30) }));
+    await db.$transaction((tx) => assignMachines(tx, actor(req), id, machines));
+    await estimate();
     res.json(ok({ saved: true }));
   });
   /** Work the estimated dates of the draft orders out again (machines, shifts or the queue changed). */

@@ -175,8 +175,8 @@ export async function loadVolume(d: VolumeDeps) {
         dieCutId: dieId(p.die),
         sampleCount: 300,
         processDetail: steps.map((st, k) => {
-          const [c, m] = CAT[st.process.code]!;
-          return { seq: st.seq, machineCategoryId: d.mcat[c], defaultMachineId: d.mach[m], outputPerPress: k === 0 ? 6 : null, noOfPrint: k === 0 ? 4 : null };
+          const [c] = CAT[st.process.code]!;
+          return { seq: st.seq, machineCategoryId: d.mcat[c], outputPerPress: k === 0 ? 6 : null, noOfPrint: k === 0 ? 4 : null };
         }),
       },
       routineId: d.routine[p.routine],

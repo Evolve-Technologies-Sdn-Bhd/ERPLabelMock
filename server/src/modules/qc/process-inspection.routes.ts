@@ -2,6 +2,7 @@ import { Router, type Request } from "express";
 import { z } from "zod";
 import type { Deps } from "../../deps";
 import type { Prisma } from "../../generated/prisma/client";
+import { by, columnFilters } from "../../lib/column-filter";
 import { errors } from "../../lib/errors";
 import { body, idParam, ok, pageMeta, params, query } from "../../lib/http";
 import { userNames } from "../../lib/users";
@@ -56,13 +57,25 @@ export function processInspectionRoutes(deps: Deps) {
     inspectedBy: by,
   });
 
+  /** Separate filters of the list (web: config/list-filters.ts). */
+  const columns = columnFilters<Prisma.ProcessInspectionWhereInput>(db, {
+    no: by.text((c) => ({ inspNo: c })),
+    job: by.text((c) => ({ workOrder: { woNo: c } })),
+    process: by.text((c) => ({ woProcess: { process: { name: c } } })),
+    machine: by.text((c) => ({ machine: { code: c } })),
+    // The highest reading: one reaches the minimum, none is above the maximum.
+    deltaE: by.number((r) => ({ readings: { some: r.gte === undefined ? {} : { deltaE: { gte: r.gte } }, ...(r.lte === undefined ? {} : { none: { deltaE: { gt: r.lte } } }) } })),
+    inspected: by.moment((r) => ({ inspectedAt: r })),
+    by: by.person((ids) => ({ inspectedById: ids })),
+  });
   r.get("/", VIEW, async (req, res) => {
     const f = query(req, z.object({ page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(200).default(25), q: z.string().trim().max(60).optional(), kind: z.enum(["FIRST_ARTICLE", "IN_PROCESS"]).optional(), result: z.enum(["PASS", "FAIL"]).optional() }));
-    const where: Prisma.ProcessInspectionWhereInput = {
+    const base: Prisma.ProcessInspectionWhereInput = {
       ...(f.kind ? { kind: f.kind } : {}),
       ...(f.result ? { result: f.result } : {}),
       ...(f.q ? { OR: [{ inspNo: { contains: f.q } }, { workOrder: { woNo: { contains: f.q } } }, { machine: { code: { contains: f.q } } }] } : {}),
     };
+    const where: Prisma.ProcessInspectionWhereInput = { AND: [base, ...(await columns(req))] };
     const [total, rows] = await Promise.all([db.processInspection.count({ where }), db.processInspection.findMany({ where, include, orderBy: [{ inspectedAt: "desc" }, { inspNo: "desc" }], skip: (f.page - 1) * f.pageSize, take: f.pageSize })]);
     const names = await userNames(db, rows.map((x) => x.inspectedById));
     res.json(ok(rows.map((x) => view(x, names.get(x.inspectedById) ?? null)), pageMeta(f.page, f.pageSize, total)));

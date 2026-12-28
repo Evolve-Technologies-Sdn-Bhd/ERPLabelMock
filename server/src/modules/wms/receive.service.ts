@@ -4,6 +4,7 @@ import { nextNumber } from "../../lib/numbering";
 import type { Tx } from "../../lib/prisma";
 import { D, q } from "../../lib/qty";
 import type { Actor } from "../planning/orders.service";
+import { receiveForDemo } from "../planning/epc.service";
 import { checkInIqc } from "../qc/inspection.service";
 import { logTransfer } from "../sales/transfer-log";
 import { bookWaiting, checkStock, lockMaterials, refreshMrs, wmsAudit } from "./stock.service";
@@ -20,6 +21,7 @@ interface LotInput {
 /**
  * Puts a lot into stock. What IQC already said about the lot counts; a material
  * that requires IQC and was not seen there is checked in at IQC and held.
+ * Every receipt gets its EPC, also one that adds to a lot or waits for IQC.
  */
 async function receiveLot(tx: Tx, a: Actor, input: LotInput, pr: { lineId: string; prNo: string } | null, path: string, now: Date) {
   const wrong = (message: string) => errors.validation([{ path, message }]);
@@ -28,11 +30,12 @@ async function receiveLot(tx: Tx, a: Actor, input: LotInput, pr: { lineId: strin
   const seen = await tx.qcInspection.findMany({ where: { type: "IQC", materialId: material.id, lotRef: input.lotRef }, orderBy: { checkedInAt: "desc" }, select: { status: true, inspNo: true } });
   const passed = seen.some((s) => s.status === "PASSED" || s.status === "ACCEPTED");
   if (!passed && (seen[0]?.status === "REJECTED" || seen[0]?.status === "RETURNED")) throw wrong(`Lot ${input.lotRef} was rejected at IQC (${seen[0].inspNo}). Use another lot no.`);
+  const epc = async () => (await receiveForDemo(tx, a, { ...input, prNo: pr?.prNo ?? null }, now)).units[0]!.id;
   const existing = await tx.demoStockLot.findUnique({ where: { materialId_lotRef: { materialId: material.id, lotRef: input.lotRef } } });
   if (existing) {
     if (material.requireIqc || existing.status !== "AVAILABLE" || existing.uom !== input.uom) throw wrong(`Lot ${input.lotRef} of ${material.code} is already in stock. Use another lot no.`);
     await tx.demoStockLot.update({ where: { id: existing.id }, data: { receivedQty: { increment: D(input.qty) }, onHandQty: { increment: D(input.qty) } } });
-    return { lotId: existing.id, status: existing.status, inspNo: null };
+    return { lotId: existing.id, status: existing.status, inspNo: null, epcId: await epc() };
   }
   let status: DemoLotStatus = passed || (!seen.length && !material.requireIqc) ? "AVAILABLE" : "QC_HOLD";
   let inspNo = seen[0]?.inspNo ?? null;
@@ -43,7 +46,7 @@ async function receiveLot(tx: Tx, a: Actor, input: LotInput, pr: { lineId: strin
   const lot = await tx.demoStockLot.create({ data: { materialId: material.id, lotRef: input.lotRef, uom: input.uom, status, receivedQty: D(input.qty), onHandQty: D(input.qty), prLineId: pr?.lineId ?? null, receivedAt: now, receivedById: a.user.id } });
   await wmsAudit(tx, a, "STOCK_RECEIVED", "stock_lot", lot.id, `${material.code} / ${input.lotRef}`, { next: { qty: q(input.qty), uom: input.uom, status, purchaseRequest: pr?.prNo ?? null, iqc: inspNo } });
   if (status === "QC_HOLD") await logTransfer(tx, a, { from: "WMS", to: "MES", message: "Lot sent to IQC", source: { type: "stock_lot", id: lot.id, ref: input.lotRef }, detail: [inspNo, material.code].filter(Boolean).join(", ") }, now);
-  return { lotId: lot.id, status, inspNo };
+  return { lotId: lot.id, status, inspNo, epcId: await epc() };
 }
 
 /** Demo stock added by hand. */
@@ -103,7 +106,7 @@ export async function receivePr(tx: Tx, a: Actor, id: string, input: { lines: { 
   await wmsAudit(tx, a, "PR_RECEIVED", "purchase_request", id, pr.prNo, { previous: { status: pr.status }, next: { status, lots: input.lines.map((l) => ({ lotRef: l.lotRef, qty: q(l.qty) })) } });
   await logTransfer(tx, a, { from: "PURCHASE", to: "WMS", message: status === "RECEIVED" ? "Material received" : "Part of the material received", source: { type: "purchase_request", id, ref: pr.prNo }, target: { type: "material_requisition", id: pr.mrs.id, ref: pr.mrs.mrsNo }, detail: input.lines.map((l) => `lot ${l.lotRef}`).join(", ") }, now);
   await bookWaiting(tx, a, pr.lines.map((l) => l.materialId), now, pr.mrs.id);
-  return { status, atIqc: lots.filter((l) => l.status === "QC_HOLD").map((l) => l.inspNo) };
+  return { status, atIqc: lots.filter((l) => l.status === "QC_HOLD").map((l) => l.inspNo), epcIds: lots.map((l) => l.epcId) };
 }
 
 export async function cancelPr(tx: Tx, a: Actor, id: string, reason: string | null, now: Date) {

@@ -4,6 +4,7 @@ import { Plus } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { DataTable, ErrorState, LoadingState, PageHeader, SearchInput, Tabs, type Column } from "@/components/common";
+import { useColumnFilters } from "@/components/list-filters";
 import { DeviationsTab } from "./deviations";
 import { FormDialog, JobOrderField, useUrlFilters, type Picked } from "@/components/forms";
 import { StatusBadge } from "@/components/status";
@@ -62,7 +63,8 @@ export function NcrListPage() {
   const { get, set, page } = useUrlFilters();
   const [adding, setAdding] = useState(false);
   const tab = get("tab") === "deviations" ? "deviations" : "ncr";
-  const p = { page, q: get("q"), status: get("status"), source: get("source") };
+  const filters = useColumnFilters("ncrs");
+  const p = { page, q: get("q"), status: get("status"), source: get("source"), ...filters.query };
   const list = useQuery({ queryKey: ["qc", "ncrs", p], queryFn: () => api.list<Ncr>(`/qc/ncrs${qs(p)}`), placeholderData: (prev) => prev, enabled: tab === "ncr" });
   const columns: Column<Ncr>[] = [
     { key: "no", header: "NCR", cell: (n) => <span className="font-medium whitespace-nowrap">{n.ncrNo}</span> },
@@ -116,6 +118,7 @@ export function NcrListPage() {
         pageCount={list.data?.meta.pageCount}
         total={list.data?.meta.total}
         onPage={(x) => set({ page: String(x) })}
+        filters={filters}
         onRowClick={(n) => navigate(`/qc/ncr/${n.id}`)}
         toolbar={
           <>

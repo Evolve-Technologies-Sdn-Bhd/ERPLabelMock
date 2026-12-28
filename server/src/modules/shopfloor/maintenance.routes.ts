@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Deps } from "../../deps";
 import type { Prisma } from "../../generated/prisma/client";
 import { addDays, DAY_KEY, dateColumn, dateColumnKey, dayKey } from "../../lib/day";
+import { by, columnFilters } from "../../lib/column-filter";
 import { errors } from "../../lib/errors";
 import { body, changes, idParam, ok, pageMeta, params, query } from "../../lib/http";
 import { nextNumber } from "../../lib/numbering";
@@ -141,13 +142,27 @@ export function maintenanceRoutes(deps: Deps) {
   r.get("/people", VIEW, async (_req, res) => {
     res.json(ok(await db.user.findMany({ where: { status: "ACTIVE" }, orderBy: { fullName: "asc" }, select: { id: true, fullName: true } })));
   });
+  /** Separate filters of the list (web: config/list-filters.ts). */
+  const columns = columnFilters<Prisma.MaintenanceOrderWhereInput>(db, {
+    no: by.text((c) => ({ orderNo: c })),
+    machine: by.text((c) => ({ machine: { code: c } })),
+    title: by.text((c) => ({ title: c })),
+    kind: by.choice(["PREVENTIVE", "CORRECTIVE"], (kind) => ({ kind })),
+    due: by.day((r) => ({ dueDate: r })),
+    overdue: by.yesNo((yes) => {
+      const late: Prisma.MaintenanceOrderWhereInput = { status: { in: ["OPEN", "IN_PROGRESS"] }, dueDate: { lt: dateColumn(dayKey(deps.now())) } };
+      return yes ? late : { NOT: late };
+    }),
+    assignee: by.person((ids) => ({ assigneeId: ids })),
+  });
   r.get("/orders", VIEW, async (req, res) => {
     const f = query(req, z.object({ page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(200).default(25), q: z.string().trim().max(60).optional(), status: z.enum(["OPEN", "IN_PROGRESS", "DONE", "CANCELLED"]).optional(), machineId: z.uuid().optional() }));
-    const where: Prisma.MaintenanceOrderWhereInput = {
+    const base: Prisma.MaintenanceOrderWhereInput = {
       ...(f.status ? { status: f.status } : {}),
       ...(f.machineId ? { machineId: f.machineId } : {}),
       ...(f.q ? { OR: [{ orderNo: { contains: f.q } }, { title: { contains: f.q } }, { machine: { code: { contains: f.q } } }] } : {}),
     };
+    const where: Prisma.MaintenanceOrderWhereInput = { AND: [base, ...(await columns(req))] };
     const [total, rows] = await Promise.all([db.maintenanceOrder.count({ where }), db.maintenanceOrder.findMany({ where, include, orderBy: [{ createdAt: "desc" }, { orderNo: "desc" }], skip: (f.page - 1) * f.pageSize, take: f.pageSize })]);
     const names = await people(rows);
     res.json(ok(rows.map((o) => view(o, names)), pageMeta(f.page, f.pageSize, total)));

@@ -3,12 +3,14 @@ import { dayKey } from "../../lib/day";
 import { D, maxQ, q, ZERO } from "../../lib/qty";
 import type { Db } from "../../lib/prisma";
 import { cardRequirement } from "../bom/product.service";
+import { pjoMachines, saveAssigned, usedCards, type PjoStep } from "./machine-assignment";
 import { currentRun, loadScheduleInput, solve, type ScheduleWo } from "./schedule.service";
 
 /**
  * Estimated start and end of Production Job Orders that are not released yet
  * (user request 2026-12-23): the scheduler is run with every draft order added
- * behind the released ones, and only the dates are kept. No plan is made, and
+ * behind the released ones; the dates and the machine of each process are kept
+ * (the machine since 2026-12-28; one chosen by the planner stays). No plan is made, and
  * material is not looked at. An order that was just released keeps the dates it
  * gets here until a plan is applied.
  */
@@ -18,10 +20,16 @@ const CARD = { select: { spec: true, routine: { select: { status: true, steps: {
 type Card = Prisma.MasterCardRevisionGetPayload<typeof CARD>;
 const NO_ROUTINE = "The Master Card has no routine in use, so the processes are not known.";
 const NO_SHIFTS = "There is no working time: set up the Shift Calendar.";
-const draftOrders = (db: Db) => db.productionJobOrder.findMany({ where: { status: "DRAFT", splitJobs: false }, orderBy: { createdAt: "asc" }, include: { masterCardRevision: CARD } });
+/** Draft orders with the Master Card their release will use and the machines chosen by the planner. */
+async function draftOrders(db: Db) {
+  const rows = await db.productionJobOrder.findMany({ where: { status: "DRAFT", splitJobs: false }, orderBy: { createdAt: "asc" } });
+  const [cards, machines] = await Promise.all([usedCards(db, rows), pjoMachines(db, rows.map((p) => p.id))]);
+  const revisions = new Map((await db.masterCardRevision.findMany({ where: { id: { in: [...cards.values()] } }, select: { id: true, ...CARD.select } })).map((c) => [c.id, c]));
+  return rows.map((p) => ({ ...p, masterCardRevision: revisions.get(cards.get(p.id) ?? "") ?? null, machines: machines.get(p.id) ?? [] }));
+}
 
 /** An order that is not released yet, as the scheduler reads one; null = its Master Card has no routine in use. */
-function asJob(x: { id: string; no: string; card: Card | null; quantity: Prisma.Decimal; uom: string; priority: ScheduleWo["priority"]; releasedAt: Date; requiredDate: Date | null }): ScheduleWo | null {
+function asJob(x: { id: string; no: string; card: Card | null; quantity: Prisma.Decimal; uom: string; priority: ScheduleWo["priority"]; releasedAt: Date; requiredDate: Date | null; machines?: PjoStep[] }): ScheduleWo | null {
   const routine = x.card?.routine;
   if (!routine?.steps.length || routine.status !== "ACTIVE") return null;
   return {
@@ -43,14 +51,16 @@ function asJob(x: { id: string; no: string; card: Card | null; quantity: Prisma.
       extraAllowedQty: D(0),
       allowSplit: false,
       allowPartialTransfer: false,
-      assignedMachineId: null,
+      // Only the planner's choice is fixed; the rest goes where it ends first.
+      assignedMachineId: x.machines?.find((m) => m.seq === s.seq && m.chosen)?.assigned[0]?.id ?? null,
+      startedAt: null,
       process: s.process,
     })),
   };
 }
 // Behind the released orders of the same priority and date, in the order they came in.
 const draftJob = (p: Awaited<ReturnType<typeof draftOrders>>[number], i: number, now: Date) =>
-  asJob({ id: p.id, no: p.pjoNo, card: p.masterCardRevision, quantity: p.orderQty, uom: p.uom, priority: p.priority, releasedAt: new Date(now.getTime() + i + 1), requiredDate: p.requiredDate });
+  asJob({ id: p.id, no: p.pjoNo, card: p.masterCardRevision, quantity: p.orderQty, uom: p.uom, priority: p.priority, releasedAt: new Date(now.getTime() + i + 1), requiredDate: p.requiredDate, machines: p.machines });
 
 export async function refreshEstimates(db: Db, now: Date, releasedId?: string) {
   const drafts = await draftOrders(db);
@@ -63,7 +73,10 @@ export async function refreshEstimates(db: Db, now: Date, releasedId?: string) {
   for (const [i, p] of drafts.entries()) {
     const job = draftJob(p, i, now);
     if (job) extra.push(job);
-    else await save(p.id, null, null, NO_ROUTINE);
+    else {
+      await save(p.id, null, null, NO_ROUTINE);
+      if (p.machines.length) await saveAssigned(db, p.id, []);
+    }
   }
   const targets = [...extra.map((w) => ({ id: w.id, pjoId: w.id })), ...released];
   const input = await loadScheduleInput(db, now, { horizonDays: HORIZON_DAYS, frozenHours: 0 }, null, extra);
@@ -76,6 +89,12 @@ export async function refreshEstimates(db: Db, now: Date, releasedId?: string) {
   for (const t of targets) {
     const missing = plan.unscheduled.find((u) => u.workOrderId === t.id);
     const ops = plan.operations.filter((o) => o.workOrderId === t.id);
+    const draft = extra.find((w) => w.id === t.id);
+    if (draft) {
+      const found = draft.processes.flatMap((s) => ops.filter((o) => o.woProcessId === s.id).slice(0, 1).map((o) => ({ seq: s.seq, processId: s.processId, machineId: o.machineId })));
+      const now = drafts.find((p) => p.id === t.id)!.machines;
+      if (now.some((s) => !s.chosen && s.assigned[0]?.id !== found.find((f) => f.seq === s.seq)?.machineId)) await saveAssigned(db, t.id, found);
+    }
     if (missing || !ops.length) await save(t.pjoId, null, null, missing ? `${missing.process}: ${missing.detail}` : "No work left to plan.");
     else await save(t.pjoId, new Date(Math.min(...ops.map((o) => o.start.getTime()))), new Date(Math.max(...ops.map((o) => o.end.getTime()))), null);
   }

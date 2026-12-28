@@ -3,6 +3,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { DataTable, ErrorState, LoadingState, PageHeader, SearchInput, Tabs, type Column } from "@/components/common";
+import { useColumnFilters } from "@/components/list-filters";
 import { ColourField, FormDialog, JobOrderField, useUrlFilters, type Picked } from "@/components/forms";
 import { Badge, Button, Card, Checkbox, Field, Input, Select, Textarea } from "@/components/ui";
 import { api, qs } from "@/lib/api";
@@ -56,7 +57,8 @@ export function InkBatchPage() {
   const [adding, setAdding] = useState(false);
   const tab = get("tab") === "formulas" ? "formulas" : "batches";
   const manage = can("planning.ink.manage");
-  const p = { page, q: get("q"), left: get("left") };
+  const filters = useColumnFilters("inkBatches");
+  const p = { page, q: get("q"), left: get("left"), ...filters.query };
   const list = useQuery({ queryKey: ["ink", p], queryFn: () => api.list<Batch>(`/ink/batches${qs(p)}`), placeholderData: (prev) => prev });
   const columns: Column<Batch>[] = [
     {
@@ -118,6 +120,7 @@ export function InkBatchPage() {
         pageCount={list.data?.meta.pageCount}
         total={list.data?.meta.total}
         onPage={(n) => set({ page: String(n) })}
+        filters={filters}
         onRowClick={(b) => navigate(`/planning/ink-batch/${b.id}`)}
         toolbar={
           <>

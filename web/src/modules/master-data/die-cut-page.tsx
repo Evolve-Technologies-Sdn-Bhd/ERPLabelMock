@@ -2,6 +2,7 @@ import { Plus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router";
 import { DataTable, PageHeader, SearchInput, type Column } from "@/components/common";
+import { useColumnFilters } from "@/components/list-filters";
 import { StatusBadge } from "@/components/status";
 import { Badge, Button, Dialog, Field, Input, Select, Textarea } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -39,7 +40,8 @@ export function DieCutPage() {
       return next;
     });
   const page = Number(get("page") || 1);
-  const list = useDieCuts({ page, q: get("q"), status: get("status"), dieType: get("dieType"), width: get("width"), height: get("height") });
+  const filters = useColumnFilters("dieCuts");
+  const list = useDieCuts({ page, q: get("q"), status: get("status"), dieType: get("dieType"), width: get("width"), height: get("height"), ...filters.query });
   const [editing, setEditing] = useState<DieCut | "new" | null>(null);
   const [retiring, setRetiring] = useState<DieCut | null>(null);
   const columns: Column<DieCut>[] = [
@@ -134,6 +136,7 @@ export function DieCutPage() {
         pageCount={list.data?.meta.pageCount}
         total={list.data?.meta.total}
         onPage={(p) => set({ page: String(p) })}
+        filters={filters}
         onRowClick={manage ? setEditing : undefined}
         toolbar={
           <>

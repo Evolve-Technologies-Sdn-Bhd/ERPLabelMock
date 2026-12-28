@@ -24,6 +24,9 @@ import { iqcDecided } from "../wms/stock.service";
  *             PASS releases the lot, FAIL waits for a disposition.
  * Disposition (supervisor): IQC use as is / reject / return to supplier;
  *             OQC use as is / reject / rework (then one reinspection).
+ * Skip      = OQC only (user request 2026-12-28): finished output released for
+ *             shipping labels without an inspection, with a reason. Status SKIPPED,
+ *             no result: never counted as a pass.
  * OQC quantity: all first inspections of a Job Order together can't exceed
  *             the good output of its last process.
  */
@@ -153,6 +156,28 @@ export async function checkInOqc(tx: Tx, a: Actor, input: OqcCheckIn, now: Date)
   return insp;
 }
 
+/** Release finished output for shipping labels without an inspection. Refused while a failed lot of the job is not put right. */
+export async function skipOqc(tx: Tx, a: Actor, input: { workOrderId: string; qty: OqcCheckIn["qty"]; reason: string }, now: Date) {
+  await tx.$queryRaw`SELECT id FROM work_orders WHERE id = ${input.workOrderId} FOR UPDATE`;
+  const { wo, available } = await oqcAvailability(tx, input.workOrderId);
+  if (wo.status === "CANCELLED" || wo.status === "PLANNED") throw errors.rule("WO_NOT_PRODUCED", `${wo.woNo} has no production to release.`);
+  const failed = await tx.qcInspection.findFirst({
+    where: { type: "OQC", workOrderId: wo.id, OR: [{ status: { in: ["PENDING_DISPOSITION", "REJECTED"] } }, { status: "REWORK", reinspection: { is: null } }] },
+    orderBy: { checkedInAt: "desc" },
+    select: { inspNo: true },
+  });
+  if (failed) throw errors.rule("OQC_SKIP_FAILED_LOT", `${failed.inspNo} of ${wo.woNo} failed OQC, so the rest can't skip it. Check it in to OQC.`);
+  if (D(input.qty).greaterThan(available)) {
+    throw errors.validation([{ path: "qty", message: available.isZero() ? `${wo.woNo} has no finished output waiting for OQC.` : `Only ${q(available)} ${wo.uom} of ${wo.woNo} is finished and not yet offered to OQC.` }]);
+  }
+  const inspNo = await nextNumber(tx, "OQC", now);
+  const insp = await tx.qcInspection.create({
+    data: { inspNo, type: "OQC", status: "SKIPPED", checks: [], workOrderId: wo.id, qty: D(input.qty), uom: wo.uom, remarks: input.reason, checkedInAt: now, checkedInById: a.user.id },
+  });
+  await audit(tx, a, "OQC_SKIPPED", insp.id, inspNo, { next: { woNo: wo.woNo, qty: q(input.qty), uom: wo.uom }, remarks: input.reason });
+  return insp;
+}
+
 export interface CheckOutInput {
   results: { index: number; pass?: boolean | null; value?: number | null; note?: string | null }[];
   rejectQty?: string | number | null;
@@ -268,6 +293,9 @@ export async function reinspect(tx: Tx, a: Actor, id: string, input: { qty?: str
   return next;
 }
 
+/** OQC lots that may get shipping labels. */
+export const LABEL_READY: QcStatus[] = ["PASSED", "ACCEPTED", "SKIPPED"];
+
 /** Quantity an OQC lot releases for shipping labels. */
 export const releasedQty = (i: { status: QcStatus; qty: Prisma.Decimal; goodQty: Prisma.Decimal | null }) =>
-  i.status === "PASSED" ? D(i.goodQty ?? i.qty) : i.status === "ACCEPTED" ? D(i.qty) : ZERO;
+  i.status === "PASSED" ? D(i.goodQty ?? i.qty) : i.status === "ACCEPTED" || i.status === "SKIPPED" ? D(i.qty) : ZERO;

@@ -3,6 +3,7 @@ import { Router, type Request } from "express";
 import { z } from "zod";
 import type { Prisma } from "../../generated/prisma/client";
 import type { Deps } from "../../deps";
+import { by, columnFilters } from "../../lib/column-filter";
 import { errors } from "../../lib/errors";
 import { body, idParam, ok, pageMeta, params, query } from "../../lib/http";
 import { nextNumber } from "../../lib/numbering";
@@ -17,11 +18,11 @@ import * as svc from "./inspection.service";
 import { sendCartons, takeBack } from "../sales/delivery-order.service";
 import { LABEL_FIELDS, type ShippingField } from "./label-fields";
 import { checkUoms } from "../masterdata/references.routes";
-import { BOM_CODE, partCodeOf } from "../bom/art-no";
+import { codeContains, BOM_CODE, partCodeOf } from "../bom/art-no";
 
 /**
  * IQC / OQC Check In / Check Out and Shipping Labels (mounted at /qc).
- * Labels come only from OQC lots that passed or were accepted, up to the
+ * Labels come only from OQC lots that passed, were accepted or skipped OQC, up to the
  * released quantity; printed values are frozen per label. A reprint needs
  * qc.label.reprint and a reason; voiding needs a reason.
  */
@@ -91,9 +92,31 @@ export function qcRoutes(deps: Deps) {
   for (const type of ["IQC", "OQC"] as const) {
     const lower = type.toLowerCase();
     const VIEW = requirePermission(`qc.${lower}.view`);
+    /** Separate filters of the list (web: config/list-filters.ts). */
+    const inspectionColumns = columnFilters<Prisma.QcInspectionWhereInput>(db, {
+      no: by.text((c) => ({ inspNo: c })),
+      ...(type === "IQC"
+        ? {
+            part: by.text((c) => ({ material: { is: { code: c } } })),
+            lot: by.text((c) => ({ lotRef: c })),
+            supplier: by.text((c) => ({ supplierName: c })),
+            delivery: by.text((c) => ({ deliveryRef: c })),
+            po: by.text((c) => ({ purchaseOrderRef: c })),
+          }
+        : {
+            job: by.text((c) => ({ workOrder: { is: { woNo: c } } })),
+            pjo: by.text((c) => ({ workOrder: { is: { pjo: { pjoNo: c } } } })),
+            partCode: by.text((_c, term) => ({ workOrder: { is: { pjo: { bom: codeContains(term) } } } })),
+          }),
+      qty: by.number((r) => ({ qty: r })),
+      uom: by.text((c) => ({ uom: c })),
+      checkedIn: by.moment((r) => ({ checkedInAt: r })),
+      checkedInBy: by.person((ids) => ({ checkedInById: ids })),
+      status: by.choice(["IN_INSPECTION", "PASSED", "PENDING_DISPOSITION", "ACCEPTED", "REJECTED", "REWORK", "RETURNED"], (status) => ({ status })),
+    });
     r.get(`/${lower}`, VIEW, async (req, res) => {
       const f = query(req, listSchema);
-      const where: Prisma.QcInspectionWhereInput = {
+      const base: Prisma.QcInspectionWhereInput = {
         type,
         ...(f.view === "open" ? OPEN : f.view === "closed" ? CLOSED : {}),
         ...(f.status ? { status: f.status as never } : {}),
@@ -112,6 +135,7 @@ export function qcRoutes(deps: Deps) {
             }
           : {}),
       };
+      const where: Prisma.QcInspectionWhereInput = { AND: [base, ...(await inspectionColumns(req))] };
       const [total, rows, open, pending] = await Promise.all([
         db.qcInspection.count({ where }),
         db.qcInspection.findMany({ where, orderBy: { checkedInAt: "desc" }, skip: (f.page - 1) * f.pageSize, take: f.pageSize, include: INCLUDE }),
@@ -195,6 +219,13 @@ export function qcRoutes(deps: Deps) {
     res.status(201).json(ok({ id: insp.id, inspNo: insp.inspNo }));
   });
 
+  /** Skip OQC: the quantity goes straight to shipping labels, recorded as not inspected. */
+  r.post("/oqc/skip", requirePermission("qc.oqc.skip"), async (req, res) => {
+    const input = body(req, z.object({ workOrderId: z.uuid({ message: "Choose the Job Order" }), qty, reason: z.string().trim().min(1, "Enter why OQC is skipped").max(500), clientTxnId: optionalTxnId }));
+    const insp = await idempotentIf(db, actor(req), input.clientTxnId, "OQC_SKIP", (tx) => svc.skipOqc(tx, actor(req), input, deps.now()).then(({ id, inspNo }) => ({ id, inspNo })));
+    res.status(201).json(ok({ id: insp.id, inspNo: insp.inspNo }));
+  });
+
   r.post("/inspections/:id/check-out", requireAnyPermission("qc.iqc.inspect", "qc.oqc.inspect"), async (req, res) => {
     const { id } = params(req, idParam);
     const input = body(
@@ -235,16 +266,28 @@ export function qcRoutes(deps: Deps) {
   });
 
   // ----- Shipping labels ---------------------------------------------------------
+  /** Separate filters of the list (web: config/list-filters.ts). */
+  const labelColumns = columnFilters<Prisma.ShippingLabelWhereInput>(db, {
+    no: by.text((c) => ({ labelNo: c })),
+    lot: by.text((c) => ({ inspection: { inspNo: c } })),
+    job: by.text((c) => ({ inspection: { workOrder: { is: { woNo: c } } } })),
+    carton: by.number((r) => ({ cartonNo: r }), true),
+    qty: by.number((r) => ({ qty: r })),
+    uom: by.text((c) => ({ uom: c })),
+    times: by.number((r) => ({ printCount: r }), true),
+    printed: by.moment((r) => ({ lastPrintedAt: r })),
+  });
   r.get("/labels", requireAnyPermission("qc.label.view", "qc.label.generate"), async (req, res) => {
     const f = query(req, z.object({ page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(500).default(25), q: z.string().trim().max(60).optional(), status: z.enum(["ACTIVE", "VOID"]).optional(), printed: z.enum(["yes", "no"]).optional(), ids: z.string().max(20000).optional() }));
     const ids = f.ids ? f.ids.split(",").filter(Boolean).slice(0, 500) : null;
-    const where: Prisma.ShippingLabelWhereInput = {
+    const base: Prisma.ShippingLabelWhereInput = {
       ...(ids ? { id: { in: ids } } : {}),
       ...(f.status ? { status: f.status } : {}),
       // Only labels that can be printed: no = still to print, yes = printed at least once.
       ...(f.printed ? { AND: [{ status: "ACTIVE" }, { printCount: f.printed === "no" ? 0 : { gt: 0 } }] } : {}),
       ...(f.q ? { OR: [{ labelNo: { contains: f.q } }, { inspection: { inspNo: { contains: f.q } } }, { inspection: { workOrder: { woNo: { contains: f.q } } } }] } : {}),
     };
+    const where: Prisma.ShippingLabelWhereInput = { AND: [base, ...(await labelColumns(req))] };
     const [total, rows] = await Promise.all([
       db.shippingLabel.count({ where }),
       db.shippingLabel.findMany({ where, orderBy: [{ inspection: { inspNo: "desc" } }, { cartonNo: "asc" }, { createdAt: "asc" }] /* newest lot first, its cartons 1/n, 2/n … in order */, skip: (f.page - 1) * f.pageSize, take: f.pageSize, include: { inspection: { select: { id: true, inspNo: true } }, template: { select: { code: true, name: true } }, deliveryOrder: { select: { id: true, doNo: true, status: true } } } }),
@@ -259,7 +302,7 @@ export function qcRoutes(deps: Deps) {
 
   /** Released OQC lots with quantity left to label (id, labelled, remaining). Every released lot is checked, however old. */
   async function lotsToLabel() {
-    const released: Prisma.QcInspectionWhereInput = { type: "OQC", status: { in: ["PASSED", "ACCEPTED"] } };
+    const released: Prisma.QcInspectionWhereInput = { type: "OQC", status: { in: svc.LABEL_READY } };
     const [lots, sums] = await Promise.all([
       db.qcInspection.findMany({ where: released, select: { id: true, status: true, qty: true, goodQty: true } }),
       db.shippingLabel.groupBy({ by: ["inspectionId"], where: { status: "ACTIVE", inspection: released }, _sum: { qty: true } }),
@@ -289,9 +332,11 @@ export function qcRoutes(deps: Deps) {
     const left = new Map((await lotsToLabel()).map((x) => [x.id, x]));
     const lots = await db.qcInspection.findMany({
       where: { id: { in: [...left.keys()] } },
-      orderBy: { checkedOutAt: "desc" },
       include: { workOrder: { select: { woNo: true, pjo: { select: { pjoNo: true, salesOrderRef: true, bom: { select: BOM_CODE }, masterCardRevision: { select: { spec: true } } } } } } },
     });
+    // Newest release first; a skipped lot has no Check Out.
+    const releasedAt = (i: (typeof lots)[number]) => (i.checkedOutAt ?? i.checkedInAt).getTime();
+    lots.sort((a, b) => releasedAt(b) - releasedAt(a));
     res.json(
       ok(
         lots.map((i) => {
@@ -328,7 +373,7 @@ export function qcRoutes(deps: Deps) {
         },
       });
       if (!insp || insp.type !== "OQC") throw errors.validation([{ path: "inspectionId", message: "Choose an OQC lot" }]);
-      if (insp.status !== "PASSED" && insp.status !== "ACCEPTED") throw errors.rule("NOT_RELEASED", `${insp.inspNo} isn't released by QC.`);
+      if (!svc.LABEL_READY.includes(insp.status)) throw errors.rule("NOT_RELEASED", `${insp.inspNo} isn't released by QC.`);
       const template = await tx.labelTemplate.findUnique({ where: { id: input.templateId } });
       if (!template || template.status !== "ACTIVE" || template.type !== "SHIPPING") throw errors.validation([{ path: "templateId", message: "Choose an active shipping label template" }]);
       const labelled = insp.labels.reduce((s, l) => s.plus(D(l.qty)), D(0));
@@ -361,7 +406,8 @@ export function qcRoutes(deps: Deps) {
         woNo: wo.woNo,
         lotNo: insp.inspNo,
         packedDate: now.toISOString().slice(0, 10),
-        inspector: user.fullName,
+        // Nobody inspected a skipped lot: no name on the label.
+        inspector: insp.status === "SKIPPED" ? null : user.fullName,
       };
       const made: { id: string; labelNo: string; qty: Prisma.Decimal; uom: string }[] = [];
       for (let c = 1; c <= cartons; c++) {

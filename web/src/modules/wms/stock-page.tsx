@@ -11,6 +11,8 @@ import { formatDateTime, formatQty } from "@/lib/utils";
 import { useAuth } from "@/stores/auth";
 import { UomSelect } from "@/modules/master-data/reference-pickers";
 import { DemoNote } from "@/modules/sales/parts";
+import { EpcLabels, LotEpcs } from "@/modules/planning/epc-labels";
+import type { Epc } from "@/modules/planning/epc-scan";
 import { useStock, WMS_REFRESH, type LotStatus, type StockLot } from "./api";
 
 export function StockPage() {
@@ -18,6 +20,7 @@ export function StockPage() {
   const { get, set, page } = useUrlFilters();
   const list = useStock({ page, q: get("q"), status: get("status") });
   const [adding, setAdding] = useState(false);
+  const [labels, setLabels] = useState<Epc[] | null>(null);
   const columns: Column<StockLot>[] = [
     {
       key: "material",
@@ -29,7 +32,8 @@ export function StockPage() {
         </div>
       ),
     },
-    { key: "lot", header: "Lot", cell: (x) => x.lotRef },
+    { key: "lot", header: "Lot", className: "whitespace-nowrap", cell: (x) => x.lotRef },
+    { key: "epc", header: "EPC", hideOnMobile: true, cell: (x) => <LotEpcs epcs={x.epcs} materialCode={x.materialCode} lotRef={x.lotRef} /> },
     { key: "onHand", header: "On hand", className: "text-right", cell: (x) => <span className="whitespace-nowrap tabular-nums">{formatQty(x.onHand)} <span className="text-xs text-muted">{x.uom}</span></span> },
     {
       key: "booked",
@@ -76,7 +80,8 @@ export function StockPage() {
         }
         empty={<p className="px-4 py-12 text-center text-sm text-muted">{get("q") || get("status") ? "No lots match your filters." : "No stock yet."}</p>}
       />
-      {adding && <AddStockDialog onClose={() => setAdding(false)} />}
+      {adding && <AddStockDialog onAdded={setLabels} onClose={() => setAdding(false)} />}
+      {labels && <EpcLabels units={labels} onClose={() => setLabels(null)} />}
     </>
   );
 }
@@ -88,7 +93,7 @@ interface FoundMaterial {
   uom: string;
 }
 
-function AddStockDialog({ onClose }: { onClose: () => void }) {
+function AddStockDialog({ onAdded, onClose }: { onAdded: (units: Epc[]) => void; onClose: () => void }) {
   const [text, setText] = useState("");
   const [term, setTerm] = useState("");
   const [f, setF] = useState({ materialId: "", lotRef: "", qty: "", uom: "" });
@@ -102,11 +107,12 @@ function AddStockDialog({ onClose }: { onClose: () => void }) {
   return (
     <FormDialog
       title="Add stock"
-      description="Free stock is booked at once for the requests that wait for it."
+      description="Free stock is booked at once for the requests that wait for it. It gets one EPC, and the label opens to print."
       confirmLabel="Add stock"
-      onSave={() => api.post<{ status: LotStatus; inspNo: string | null }>("/wms/stock", f)}
+      onSave={() => api.post<{ status: LotStatus; inspNo: string | null; epcs: Epc[] }>("/wms/stock", f)}
       done={(r) => (r.status === "QC_HOLD" ? `Lot added. It waits for IQC${r.inspNo ? ` (${r.inspNo})` : ""}.` : "Lot added.")}
       refresh={WMS_REFRESH}
+      onDone={(r) => onAdded(r.epcs)}
       onClose={onClose}
     >
       {(field) => (

@@ -1,3 +1,4 @@
+import { onCard } from "../shopfloor/machine-lock";
 import { dayRange } from "../../lib/day";
 import { consume, type WorkWindow } from "./calendar.rules";
 
@@ -75,11 +76,15 @@ export interface StepInput {
   assignedMachineId: string | null;
   /** Machine category from the Master Card (none = any machine that can do the process). */
   category?: { id: string; code: string } | null;
+  /** Machines ticked on the Master Card; they go before the category (empty = none ticked). */
+  machineIds?: string[];
+  /** Not started, and its machine was confirmed at release or by a machine change: a plan never moves it. */
+  locked?: boolean;
 }
 
-/** Machines a step may be planned on: available, able to do the process, and in the Master Card's category. */
-export const machinesFor = (machines: MachineInput[], step: Pick<StepInput, "processId" | "category">) =>
-  machines.filter((m) => m.available && m.processIds.includes(step.processId) && (!step.category || m.categoryId === step.category.id));
+/** Machines a step may be planned on: available, able to do the process, and ticked on the Master Card (nothing ticked: in its category). */
+export const machinesFor = (machines: MachineInput[], step: Pick<StepInput, "processId" | "category" | "machineIds">) =>
+  machines.filter((m) => m.available && m.processIds.includes(step.processId) && onCard({ machineIds: step.machineIds ?? [], categoryId: step.category?.id ?? null }, m));
 
 export interface JobInput {
   workOrderId: string;
@@ -453,8 +458,8 @@ export function buildSchedule(input: ScheduleInput): ScheduleResult {
     const m = machines.get(machineId);
     return !!m?.available && (!m.availableFrom || !!input.stay);
   };
-  /** Check In is only possible on the machine the step was started on. */
-  const bound = (step: StepInput) => !!input.stay && !!step.assignedMachineId && !step.allowSplit;
+  /** Check In is only possible on the machine the step belongs to. */
+  const bound = (step: StepInput) => (!!input.stay || !!step.locked) && !!step.assignedMachineId && !step.allowSplit;
   const keptSteps: { job: JobInput; step: StepInput; machineId: string; order: number; running: boolean }[] = [];
   for (const job of jobs) {
     for (const step of open(job)) {
@@ -522,7 +527,7 @@ export function buildSchedule(input: ScheduleInput): ScheduleResult {
       // Its machine is being repaired: wait for it or move, whichever ends first.
       const candidates = bound(step) || (pinned.length && !pinned[0]!.availableFrom) ? pinned : [...pinned, ...machinesFor(input.machines, step).filter((m) => m.id !== pinned[0]?.id)];
       if (!candidates.length) {
-        unscheduled.push({ workOrderId: job.workOrderId, woNo: job.woNo, woProcessId: step.woProcessId, process: step.processName, reason: "NO_MACHINE", detail: bound(step) ? "The machine it was started on can't be used now" : step.category ? `No available machine in category ${step.category.code} can do ${step.processName}` : `No available machine can do ${step.processName}` });
+        unscheduled.push({ workOrderId: job.workOrderId, woNo: job.woNo, woProcessId: step.woProcessId, process: step.processName, reason: "NO_MACHINE", detail: bound(step) ? `${step.locked ? "Its machine" : "The machine it was started on"} can't be used now` : step.machineIds?.length ? `No machine ticked on the Master Card can do ${step.processName} now` : step.category ? `No available machine in category ${step.category.code} can do ${step.processName}` : `No available machine can do ${step.processName}` });
         blocked = true;
         continue;
       }

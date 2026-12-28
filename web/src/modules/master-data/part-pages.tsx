@@ -1,4 +1,5 @@
 import { withParams } from "@/components/forms";
+import { useColumnFilters } from "@/components/list-filters";
 import { useQuery } from "@tanstack/react-query";
 import { Plus, Trash2 } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
@@ -322,7 +323,8 @@ export function ProductMasterPage() {
   const groupId = params.get("groupId") ?? "";
   const categories = usePartCategories();
   const groups = usePartGroups(categoryId ? { categoryId } : {});
-  const list = useParts({ page, q, status, list: tab, partType, categoryId, groupId });
+  const filters = useColumnFilters(finished ? "finishedGoods" : "rawMaterials");
+  const list = useParts({ page, q, status, list: tab, partType, categoryId, groupId, ...filters.query });
   const [toggling, setToggling] = useState<Part | null>(null);
   const columns: Column<Part>[] = [
     {
@@ -389,6 +391,7 @@ export function ProductMasterPage() {
         pageCount={list.data?.meta.pageCount}
         total={list.data?.meta.total}
         onPage={(p) => set({ page: String(p) })}
+        filters={filters}
         onRowClick={(m) => navigate(`/master-data/product-master/${m.id}`)}
         toolbar={
           <>

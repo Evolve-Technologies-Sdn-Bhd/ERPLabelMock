@@ -53,6 +53,8 @@ export async function deliveryCheck(db: DbOrTx, now: Date) {
   const finishMinutes = input.finishHours * 60;
   // The same jobs planned afresh: would Auto schedule help?
   const replan = solve({ ...input, kept: [] }, now, null);
+  // A plan keeps a step on the machine it is assigned to; a machine change would let it move.
+  const free = input.machineRows.some((m) => BLOCKED_MACHINE.has(m.status)) ? solve({ ...input, kept: [], jobs: input.jobs.map((j) => ({ ...j, steps: j.steps.map((s) => ({ ...s, locked: false })) })) }, now, null) : replan;
   const fresh = new Map(replan.jobs.map((j) => [j.workOrderId, j]));
   const planned = new Map(forecast.jobs.map((j) => [j.workOrderId, j]));
   const jobInput = new Map(input.jobs.map((j) => [j.workOrderId, j]));
@@ -92,7 +94,7 @@ export async function deliveryCheck(db: DbOrTx, now: Date) {
     return {
       ...m,
       stuck: stuck.map((x) => {
-        const mine = replan.operations.filter((o) => o.woProcessId === x.s.woProcessId);
+        const mine = free.operations.filter((o) => o.woProcessId === x.s.woProcessId);
         const best = mine.find((o) => o.machineId !== m.machineId) ?? mine[0];
         return {
           ...ref(x),
@@ -103,6 +105,7 @@ export async function deliveryCheck(db: DbOrTx, now: Date) {
           waitEnd: lastEnd(forecast.operations.filter((o) => o.woProcessId === x.s.woProcessId)),
           /** Where a new plan would put it: this machine (waiting is quicker) or another one. */
           best: best ? { machineId: best.machineId, code: machine.get(best.machineId)!.code, end: lastEnd(mine)!, move: best.machineId !== m.machineId } : null,
+          started: !!x.p.startedAt,
           changePending: x.p.changes.length > 0,
         };
       }),
@@ -162,7 +165,7 @@ export async function deliveryCheck(db: DbOrTx, now: Date) {
         const { m: d, s } = halt;
         const back = d.estimatePassed ? "the expected repair time has passed" : d.expectedReadyAt ? `expected back ${clock(d.expectedReadyAt)}` : "no repair time known";
         const choice = !s.best ? "" : s.best.move ? ` Moving it to ${s.best.code} would end it ${clock(s.best.end)}.` : " Waiting for the repair is quicker than moving it.";
-        add("MACHINE_DOWN", "risk", `${s.process} is stopped with ${num(s.left)} ${s.uom} left: ${d.machineCode} is down since ${clock(d.since)}, ${back}.${choice}`, s.best?.move ? "Change the machine" : "Repair the machine", s.best?.move ? undefined : "/shopfloor/machine-downtime");
+        add("MACHINE_DOWN", "risk", `${s.process} ${s.started ? `is stopped with ${num(s.left)} ${s.uom} left` : "can't start"}: ${d.machineCode} is down since ${clock(d.since)}, ${back}.${choice}`, s.best?.move ? "Change the machine" : "Repair the machine", s.best?.move ? undefined : "/shopfloor/machine-downtime");
       } else if (p.assignedMachineId && p.status !== "RUNNING" && !p.allowSplit && (!m || BLOCKED_MACHINE.has(m.status)))
         add("MACHINE_DOWN", "risk", `${p.process.name} belongs to ${m ? `${m.code}, which is in ${m.status.toLowerCase()}` : "a deactivated machine"}.`, "Change the machine, or repair it");
     }

@@ -3,6 +3,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { DataTable, ErrorState, LoadingState, PageHeader, SearchInput, type Column } from "@/components/common";
+import { useColumnFilters } from "@/components/list-filters";
 import { ColourField, FormDialog, useUrlFilters, type Picked } from "@/components/forms";
 import { Badge, Button, Card, Field, Input, Select, Textarea } from "@/components/ui";
 import { api, qs } from "@/lib/api";
@@ -64,7 +65,8 @@ export function ProcessInspectionPage() {
   const inspect = can("qc.ipqc.inspect");
   const navigate = useNavigate();
   const { get, set, page } = useUrlFilters();
-  const p = { page, q: get("q"), kind: get("kind"), result: get("result") };
+  const filters = useColumnFilters("processInspections");
+  const p = { page, q: get("q"), kind: get("kind"), result: get("result"), ...filters.query };
   const list = useQuery({ queryKey: ["qc", "process-inspections", p], queryFn: () => api.list<Inspection>(`/qc/process-inspections${qs(p)}`), placeholderData: (prev) => prev });
   const running = useRunning();
   // ?session= comes from the handheld and the machine board.
@@ -134,6 +136,7 @@ export function ProcessInspectionPage() {
         pageCount={list.data?.meta.pageCount}
         total={list.data?.meta.total}
         onPage={(n) => set({ page: String(n) })}
+        filters={filters}
         onRowClick={(x) => navigate(`/qc/in-process-inspection/${x.id}`)}
         toolbar={
           <>

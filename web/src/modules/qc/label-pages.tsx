@@ -1,4 +1,5 @@
 import { withParams } from "@/components/forms";
+import { useColumnFilters } from "@/components/list-filters";
 import { Printer } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
 import { Link, Navigate, useSearchParams } from "react-router";
@@ -45,7 +46,7 @@ export function ShippingLabelPage() {
     <>
       <PageHeader
         title="Shipping Label"
-        description="Carton labels for lots that passed OQC, to keep in stock or deliver directly. Reprinting needs a reason."
+        description="Carton labels for lots that passed or skipped OQC, to keep in stock or deliver directly. Reprinting needs a reason."
         crumbs={[{ label: "QC" }, { label: "Shipping Label" }]}
       />
       {tab ? (
@@ -68,7 +69,7 @@ export function ShippingLabelPage() {
 function NoReadyLots() {
   const { can } = useAuth();
   const s = useLabelSummary().data;
-  if (!s?.held) return <p className="px-4 py-12 text-center text-sm text-muted">No released OQC lots waiting for labels. Lots appear here once they pass OQC or a supervisor accepts them.</p>;
+  if (!s?.held) return <p className="px-4 py-12 text-center text-sm text-muted">No released OQC lots waiting for labels. Lots appear here once they pass or skip OQC, or a supervisor accepts them.</p>;
   return (
     <div className="mx-auto max-w-xl px-4 py-8 text-sm">
       <p className="font-medium">Every released lot has its labels.</p>
@@ -252,7 +253,8 @@ function LabelsTab() {
   const q = params.get("q") ?? "";
   const raw = params.get("show");
   const show = raw && raw in SHOW ? (raw as Show) : null;
-  const list = useLabels({ page, q, ...(show ? SHOW[show].filter : {}) });
+  const filters = useColumnFilters("shippingLabels");
+  const list = useLabels({ page, q, ...(show ? SHOW[show].filter : {}), ...filters.query });
   const [selected, setSelected] = useState<string[]>([]);
   const [printing, setPrinting] = useState<string[] | null>(null);
   const [voiding, setVoiding] = useState<ShippingLabelRow | null>(null);
@@ -347,6 +349,7 @@ function LabelsTab() {
         pageCount={list.data?.meta.pageCount}
         total={list.data?.meta.total}
         onPage={(p) => set({ page: String(p) })}
+        filters={filters}
         onRowClick={(l) => l.status === "ACTIVE" && toggle(l.id)}
         toolbar={
           <>

@@ -582,8 +582,8 @@ try {
       dieCutId: dieId(e.die),
       sampleCount: 300,
       processDetail: steps.map((st, i) => {
-        const [c, m] = e.machines[i] ?? e.machines[e.machines.length - 1]!;
-        return { seq: st.seq, machineCategoryId: mcat[c], defaultMachineId: mach[m], outputPerPress: i === 0 ? 6 : null, noOfPrint: i === 0 ? 4 : null };
+        const [c] = e.machines[i] ?? e.machines[e.machines.length - 1]!;
+        return { seq: st.seq, machineCategoryId: mcat[c], outputPerPress: i === 0 ? 6 : null, noOfPrint: i === 0 ? 4 : null };
       }),
     };
     const draftId = detail.draft?.id ?? (await post<{ id: string }>(`/products/${part.product.id}/cards`)).id;

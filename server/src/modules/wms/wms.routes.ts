@@ -12,6 +12,8 @@ import { requireUser } from "../../middleware/context";
 import { BOM_CODE, codeContains, partCodeOf } from "../bom/art-no";
 import { uomCode } from "../bom/uom";
 import { checkUoms } from "../masterdata/references.routes";
+import { epcUnits } from "../planning/epc.routes";
+import { epcsOfLots, lotKey } from "../planning/epc.service";
 import { statusIn } from "../planning/orders.routes";
 import type { Actor } from "../planning/orders.service";
 import { finishedStock } from "../sales/delivery-order.service";
@@ -115,10 +117,12 @@ export function wmsRoutes(deps: Deps) {
         include: { material: { select: { code: true, description: true } }, prLine: { select: { pr: { select: { prNo: true } } } }, bookings: { select: { qty: true, mrsLine: { select: { mrs: { select: { mrsNo: true } } } } } } },
       }),
     ]);
+    const epcs = await epcsOfLots(db, rows);
     res.json(
       ok(
         rows.map((x) => ({
           id: x.id,
+          epcs: epcs.get(lotKey(x)) ?? [],
           materialCode: x.material.code,
           materialDescription: x.material.description,
           lotRef: x.lotRef,
@@ -138,9 +142,9 @@ export function wmsRoutes(deps: Deps) {
   r.post("/stock", requirePermission("wms.stock.manage"), async (req, res) => {
     const input = body(req, z.object({ materialId: z.uuid({ message: "Choose the material" }), lotRef, qty, uom: uomCode }));
     await checkUoms(db, [{ path: "uom", uom: input.uom }]);
-    const lot = await db.$transaction((tx) => receive.addStock(tx, actor(req), input, deps.now()), SHOPFLOOR_TX);
+    const { epcId, ...lot } = await db.$transaction((tx) => receive.addStock(tx, actor(req), input, deps.now()), SHOPFLOOR_TX);
     await autoSchedule(deps, req);
-    res.status(201).json(ok(lot));
+    res.status(201).json(ok({ ...lot, epcs: await epcUnits(db, [epcId]) }));
   });
 
   /** Labelled cartons kept in stock. */
@@ -175,6 +179,7 @@ export function wmsRoutes(deps: Deps) {
     if (!p) throw errors.notFound("Purchase request");
     const by = await db.user.findUnique({ where: { id: p.createdById }, select: { fullName: true } });
     const pjo = p.mrs.workOrder.pjo;
+    const epcs = await epcsOfLots(db, p.lines.flatMap((l) => l.lots));
     res.json(
       ok({
         id,
@@ -195,7 +200,7 @@ export function wmsRoutes(deps: Deps) {
           qty: q(l.qty),
           received: q(l.receivedQty),
           remaining: q(D(l.qty).greaterThan(l.receivedQty) ? D(l.qty).minus(l.receivedQty) : 0),
-          lots: l.lots.map((x) => ({ lotRef: x.lotRef, qty: q(x.receivedQty), status: x.status })),
+          lots: l.lots.map((x) => ({ lotRef: x.lotRef, qty: q(x.receivedQty), status: x.status, epcs: epcs.get(lotKey(x)) ?? [] })),
         })),
         log: await transferLog(db, id),
       }),
@@ -204,9 +209,9 @@ export function wmsRoutes(deps: Deps) {
   r.post("/purchase-requests/:id/receive", requirePermission("wms.stock.manage"), async (req, res) => {
     const { id } = params(req, idParam);
     const input = body(req, z.object({ lines: z.array(z.object({ lineId: z.uuid(), qty, lotRef })).min(1, "Enter what was received").max(100) }));
-    const received = await db.$transaction((tx) => receive.receivePr(tx, actor(req), id, input, deps.now()), SHOPFLOOR_TX);
+    const { epcIds, ...received } = await db.$transaction((tx) => receive.receivePr(tx, actor(req), id, input, deps.now()), SHOPFLOOR_TX);
     await autoSchedule(deps, req);
-    res.json(ok(received));
+    res.json(ok({ ...received, epcs: await epcUnits(db, epcIds) }));
   });
   r.post("/purchase-requests/:id/cancel", requirePermission("wms.pr.manage"), async (req, res) => {
     const { id } = params(req, idParam);

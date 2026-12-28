@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import type { Prisma } from "../../generated/prisma/client";
 import type { Deps } from "../../deps";
+import { by, columnFilters } from "../../lib/column-filter";
 import { errors } from "../../lib/errors";
 import { body, changes, idParam, ok, pageMeta, params, query } from "../../lib/http";
 import type { Tx } from "../../lib/prisma";
@@ -208,10 +209,24 @@ export function materialRoutes(deps: Deps) {
     res.json(ok(rows.map((u) => ({ code: u.code, label: u.name, kind: u.kind, decimals: u.decimals }))));
   });
 
+  /** Separate filters of the list (web: config/list-filters.ts). */
+  const columns = columnFilters<Prisma.MaterialWhereInput>(db, {
+    // The Material Code of a finished good is its own column; every other part's is its code.
+    code: by.text((c) => ({ OR: [{ materialCode: c }, { code: c, partType: { not: "FINISHED_GOOD" } }] })),
+    description: by.text((c) => ({ description: c })),
+    partCode: by.text((c) => ({ code: c, partType: "FINISHED_GOOD" })),
+    customer: by.text((c) => ({ product: { is: { customerName: c } } })),
+    supplier: by.text((c) => ({ supplierName: c })),
+    uom: by.text((c) => ({ uom: c })),
+    group: by.text((c) => ({ group: { is: { name: c } } })),
+    rev: by.number((r) => ({ revisionNo: r }), true),
+    obsolete: by.yesNo((yes) => ({ obsolete: yes })),
+    updated: by.moment((r) => ({ updatedAt: r })),
+  });
   r.get("/", requirePermission("bom.view"), async (req, res) => {
     const q0 = query(req, listSchema);
     const [field, dir] = q0.sort.split(":") as [string, "asc" | "desc"];
-    const where: Prisma.MaterialWhereInput = {
+    const base: Prisma.MaterialWhereInput = {
       ...(q0.status ? { status: q0.status } : {}),
       AND: [q0.partType ? { partType: q0.partType } : {}, q0.list ? { partType: q0.list === "finished" ? "FINISHED_GOOD" : { not: "FINISHED_GOOD" } } : {}],
       ...(q0.categoryId ? { categoryId: q0.categoryId } : {}),
@@ -220,6 +235,7 @@ export function materialRoutes(deps: Deps) {
         ? { OR: [{ code: { contains: q0.q } }, { materialCode: { contains: q0.q } }, { description: { contains: q0.q } }, { supplierPartNo: { contains: q0.q } }, { supplierName: { contains: q0.q } }, { bom: { fatherCode: { contains: q0.q } } }] }
         : {}),
     };
+    const where: Prisma.MaterialWhereInput = { AND: [base, ...(await columns(req))] };
     const [total, rows] = await Promise.all([
       db.material.count({ where }),
       db.material.findMany({ where, orderBy: { [field]: dir }, skip: (q0.page - 1) * q0.pageSize, take: q0.pageSize, include: PART_INCLUDE }),

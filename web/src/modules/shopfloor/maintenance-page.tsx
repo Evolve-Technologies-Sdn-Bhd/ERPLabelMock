@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { DataTable, PageHeader, SearchInput, Tabs, type Column } from "@/components/common";
+import { useColumnFilters } from "@/components/list-filters";
 import { FormDialog, useUrlFilters } from "@/components/forms";
 import { StatusBadge } from "@/components/status";
 import { Badge, Button, Checkbox, Dialog, Field, Input, Select, Spinner, Textarea } from "@/components/ui";
@@ -85,7 +86,8 @@ export function MaintenancePage() {
 }
 
 function Orders({ get, set, page }: ReturnType<typeof useUrlFilters>) {
-  const p = { page, q: get("q"), status: get("status") };
+  const filters = useColumnFilters("maintenanceOrders");
+  const p = { page, q: get("q"), status: get("status"), ...filters.query };
   const list = useQuery({ queryKey: ["maintenance", "orders", p], queryFn: () => api.list<Order>(`/maintenance/orders${qs(p)}`), placeholderData: (prev) => prev });
   const columns: Column<Order>[] = [
     { key: "no", header: "Work order", cell: (o) => <span className="font-medium whitespace-nowrap">{o.orderNo}</span> },
@@ -116,6 +118,7 @@ function Orders({ get, set, page }: ReturnType<typeof useUrlFilters>) {
       pageCount={list.data?.meta.pageCount}
       total={list.data?.meta.total}
       onPage={(n) => set({ page: String(n) })}
+      filters={filters}
       onRowClick={(o) => set({ order: o.id, page: get("page") })}
       toolbar={
         <>

@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { DataTable, PageHeader, SearchInput, type Column } from "@/components/common";
+import { useColumnFilters } from "@/components/list-filters";
 import { FormDialog, useUrlFilters } from "@/components/forms";
 import { Badge, Button, Checkbox, Dialog, Field, Input, Select, Spinner, Textarea } from "@/components/ui";
 import { api, qs } from "@/lib/api";
@@ -31,7 +32,8 @@ export function ShiftHandoverPage() {
   const { can } = useAuth();
   const record = can("shopfloor.handover.record");
   const { get, set, page } = useUrlFilters();
-  const p = { page, q: get("q"), open: get("open") };
+  const filters = useColumnFilters("handovers");
+  const p = { page, q: get("q"), open: get("open"), ...filters.query };
   const list = useQuery({ queryKey: ["handovers", p], queryFn: () => api.list<Handover>(`/shopfloor/handovers${qs(p)}`), placeholderData: (prev) => prev });
   const [writing, setWriting] = useState(false);
   const [open, setOpen] = useState<Handover | null>(null);
@@ -78,6 +80,7 @@ export function ShiftHandoverPage() {
         pageCount={list.data?.meta.pageCount}
         total={list.data?.meta.total}
         onPage={(n) => set({ page: String(n) })}
+        filters={filters}
         onRowClick={setOpen}
         toolbar={
           <>

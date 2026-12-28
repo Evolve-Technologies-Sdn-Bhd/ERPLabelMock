@@ -8,6 +8,7 @@ import { D, maxQ, q, ZERO } from "../../lib/qty";
 import { requireAuth } from "../../middleware/auth";
 import { hasPermission, requireUser, type AuthUser } from "../../middleware/context";
 import { lineBalances } from "../planning/material.service";
+import { liveForecast } from "../planning/schedule.service";
 import { rejectHold, rejectView } from "../shopfloor/reject-limit";
 import { isStanding, processQuantities } from "../shopfloor/state";
 import { notifications } from "./notifications.service";
@@ -128,6 +129,8 @@ export function dashboardBuilder(deps: Deps) {
       const planEnds = new Map(
         applied ? (await db.scheduleOperation.groupBy({ by: ["workOrderId"], where: { runId: applied.id }, _max: { plannedEnd: true } })).map((g) => [g.workOrderId, g._max.plannedEnd!]) : [],
       );
+      // Late is judged on the finish expected now: the planned times stay as they were when a speed, a shift or the progress changes.
+      const expected = planEnds.size ? new Map((await liveForecast(db, now)).forecast.jobs.map((j) => [j.workOrderId, j])) : new Map();
       const weekCol = dateColumn(addDays(todayKey, 7));
       const soonCol = dateColumn(addDays(todayKey, 2));
       const heldStep = (w: (typeof open)[number], p: (typeof open)[number]["processes"][number] | undefined) => (p ? rejectHold(p.process.name, p.process, p, w.quantity) : null);
@@ -192,8 +195,8 @@ export function dashboardBuilder(deps: Deps) {
           alerts.push({ key: `wo-overdue-${x.id}`, severity: "high", type: "Overdue Job Order", record: x.woNo, reason: `Required ${x.requiredDate} (${x.pjoNo}); ${Number(x.remaining).toLocaleString("en-US")} ${x.uom} still to produce.`, at: null, role: "Production Planner", action: "Expedite or agree a new date", path });
         else if (x.status === "RELEASED" && x._req && x._req <= soonCol)
           alerts.push({ key: `wo-notstarted-${x.id}`, severity: "medium", type: "Not started, due soon", record: x.woNo, reason: `Required ${x.requiredDate}; no Check In yet.`, at: null, role: "Production Supervisor", action: "Check In on a machine", path });
-        else if (x.plannedEnd && x.requiredDate && x.plannedEnd > dayRange(x.requiredDate).end)
-          alerts.push({ key: `wo-planlate-${x.id}`, severity: "medium", type: "Schedule finishes late", record: x.woNo, reason: `Required ${x.requiredDate}; the applied schedule finishes it ${dayKey(x.plannedEnd)}.`, at: null, role: "Production Planner", action: "Reschedule, insert as urgent or agree a new date", path: "/planning/machine-schedule" });
+        else if (planEnds.has(x.id) && (expected.get(x.id)?.lateMinutes ?? 0) > 0)
+          alerts.push({ key: `wo-planlate-${x.id}`, severity: "medium", type: "Schedule finishes late", record: x.woNo, reason: `Required ${x.requiredDate}; as the plan goes now it is ready ${dayKey(expected.get(x.id)!.readyAt!)}.`, at: null, role: "Production Planner", action: "Reschedule, insert as urgent or agree a new date", path: "/planning/machine-schedule" });
         if (x.allStepsDone && !x.rejectHeld && x.status !== "ON_HOLD")
           // Held steps first: completion is refused until the reject is approved.
           alerts.push({ key: `wo-confirm-${x.id}`, severity: "low", type: "Awaiting completion", record: x.woNo, reason: "Every route step is completed; the Job Order is not confirmed complete.", at: null, role: "Production Planner", action: "Confirm completion", path });

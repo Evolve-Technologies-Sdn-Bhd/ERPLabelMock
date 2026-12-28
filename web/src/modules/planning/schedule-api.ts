@@ -240,6 +240,8 @@ export interface ScheduleBoard {
   /** Times machines were down. Open without `to` = not known when it is back. */
   downtime: { machineId: string; reason: string; from: string; to: string | null; open: boolean; estimated: boolean }[];
   run: ScheduleRun | null;
+  /** Job Orders expected late now (not when the plan was made). */
+  late: string[];
   drafts: { id: string; runNo: string; kind: RunKind; createdAt: string }[];
   interruptions: BoardInterruption[];
 }

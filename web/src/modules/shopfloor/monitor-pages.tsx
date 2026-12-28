@@ -1,4 +1,5 @@
 import { withParams } from "@/components/forms";
+import { useColumnFilters } from "@/components/list-filters";
 import { useQuery } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { useCallback, useState } from "react";
@@ -398,7 +399,8 @@ function Breakdowns() {
   const { can } = useAuth();
   const [status, setStatus] = useState("open");
   const [page, setPage] = useState(1);
-  const list = useQuery({ queryKey: ["shopfloor", "breakdowns", status, page], queryFn: () => api.list<Breakdown>(`/shopfloor/breakdowns${qs({ page, ...(status === "open" ? { open: "1" } : { status }) })}`), placeholderData: (prev) => prev });
+  const filters = useColumnFilters("breakdowns", () => setPage(1));
+  const list = useQuery({ queryKey: ["shopfloor", "breakdowns", status, page, filters.query], queryFn: () => api.list<Breakdown>(`/shopfloor/breakdowns${qs({ page, ...filters.query, ...(status === "open" ? { open: "1" } : { status }) })}`), placeholderData: (prev) => prev });
   const [acting, setActing] = useState<{ b: Breakdown; kind: BreakdownAction } | null>(null);
   const columns: Column<Breakdown>[] = [
     {
@@ -471,6 +473,7 @@ function Breakdowns() {
         pageCount={list.data?.meta.pageCount}
         total={list.data?.meta.total}
         onPage={setPage}
+        filters={filters}
         loading={list.isPending}
         error={list.error}
         onRetry={() => void list.refetch()}
@@ -608,7 +611,8 @@ function MachineChanges() {
   const toast = useToast();
   const [status, setStatus] = useState("PENDING");
   const [page, setPage] = useState(1);
-  const list = useQuery({ queryKey: ["shopfloor", "changes", status, page], queryFn: () => api.list<Change>(`/shopfloor/machine-changes${qs({ status, page })}`), placeholderData: (prev) => prev });
+  const filters = useColumnFilters("machineChanges", () => setPage(1));
+  const list = useQuery({ queryKey: ["shopfloor", "changes", status, page, filters.query], queryFn: () => api.list<Change>(`/shopfloor/machine-changes${qs({ status, page, ...filters.query })}`), placeholderData: (prev) => prev });
   const decide = usePlanningMutation((v: { id: string; approve: boolean }) => api.post(`/shopfloor/machine-changes/${v.id}/decision`, { approve: v.approve }));
   const columns: Column<Change>[] = [
     {
@@ -672,6 +676,7 @@ function MachineChanges() {
       pageCount={list.data?.meta.pageCount}
       total={list.data?.meta.total}
       onPage={setPage}
+      filters={filters}
       loading={list.isPending}
       error={list.error}
       onRetry={() => void list.refetch()}
@@ -735,9 +740,10 @@ function CheckInOutHistory() {
       }),
     [setParams],
   );
+  const filters = useColumnFilters("sessions");
   const list = useQuery({
-    queryKey: ["shopfloor", "sessions", page, q, status, machineId],
-    queryFn: () => api.list<SessionRow>(`/shopfloor/sessions${qs({ page, q, status, machineId })}`),
+    queryKey: ["shopfloor", "sessions", page, q, status, machineId, filters.query],
+    queryFn: () => api.list<SessionRow>(`/shopfloor/sessions${qs({ page, q, status, machineId, ...filters.query })}`),
     placeholderData: (prev) => prev,
     refetchInterval: 30_000,
   });
@@ -808,6 +814,7 @@ function CheckInOutHistory() {
         pageCount={list.data?.meta.pageCount}
         total={list.data?.meta.total}
         onPage={(p) => set({ page: String(p) })}
+        filters={filters}
         toolbar={
           <>
             <SearchInput value={q} onChange={(v) => set({ q: v })} placeholder="Session or Job Order no." />

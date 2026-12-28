@@ -511,6 +511,7 @@ function DeviceList() {
     {
       key: "name",
       header: "Device",
+      text: (d) => d.name ?? d.id.slice(0, 12),
       cell: (d) =>
         manage ? (
           <Input
@@ -527,6 +528,7 @@ function DeviceList() {
     {
       key: "machine",
       header: "Pinned machine",
+      text: (d) => d.assignedMachine?.code ?? "Shared",
       cell: (d) =>
         manage ? (
           <Select

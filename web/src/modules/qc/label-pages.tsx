@@ -1,4 +1,5 @@
 import { withParams } from "@/components/forms";
+import { useColumnFilters } from "@/components/list-filters";
 import { Printer } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
 import { Link, Navigate, useSearchParams } from "react-router";
@@ -252,7 +253,8 @@ function LabelsTab() {
   const q = params.get("q") ?? "";
   const raw = params.get("show");
   const show = raw && raw in SHOW ? (raw as Show) : null;
-  const list = useLabels({ page, q, ...(show ? SHOW[show].filter : {}) });
+  const filters = useColumnFilters("shippingLabels");
+  const list = useLabels({ page, q, ...(show ? SHOW[show].filter : {}), ...filters.query });
   const [selected, setSelected] = useState<string[]>([]);
   const [printing, setPrinting] = useState<string[] | null>(null);
   const [voiding, setVoiding] = useState<ShippingLabelRow | null>(null);
@@ -347,6 +349,7 @@ function LabelsTab() {
         pageCount={list.data?.meta.pageCount}
         total={list.data?.meta.total}
         onPage={(p) => set({ page: String(p) })}
+        filters={filters}
         onRowClick={(l) => l.status === "ACTIVE" && toggle(l.id)}
         toolbar={
           <>

@@ -2,6 +2,7 @@ import { Router, type Request } from "express";
 import { z } from "zod";
 import type { Deps } from "../../deps";
 import type { Prisma } from "../../generated/prisma/client";
+import { by, columnFilters } from "../../lib/column-filter";
 import { body, idParam, ok, pageMeta, params, query } from "../../lib/http";
 import { userNames } from "../../lib/users";
 import { requireAnyPermission, requirePermission } from "../../middleware/auth";
@@ -35,13 +36,24 @@ export function downtimeRoutes(deps: Deps) {
     res.json(ok(await idempotent(db, actor(req), clientTxnId, "DOWNTIME_END", (tx) => resumeDowntime(tx, actor(req), id, deps.now()))));
   });
 
+  /** Separate filters of the list (web: config/list-filters.ts). */
+  const columns = columnFilters<Prisma.MachineDowntimeWhereInput>(db, {
+    reason: by.text((c) => ({ reasonCode: { OR: [{ code: c }, { description: c }] } })),
+    remarks: by.text((c) => ({ remarks: c })),
+    job: by.text((c) => ({ session: { workOrder: { woNo: c } } })),
+    stopped: by.moment((r) => ({ startedAt: r })),
+    stoppedBy: by.person((ids) => ({ startedById: ids })),
+    ended: by.moment((r) => ({ endedAt: r })),
+    endedBy: by.person((ids) => ({ endedById: ids })),
+  });
   r.get("/downtimes", requirePermission("shopfloor.output.view"), async (req, res) => {
     const f = query(req, z.object({ page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(200).default(25), machineId: z.uuid().optional(), open: z.enum(["1"]).optional(), from: z.coerce.date().optional(), to: z.coerce.date().optional() }));
-    const where: Prisma.MachineDowntimeWhereInput = {
+    const base: Prisma.MachineDowntimeWhereInput = {
       ...(f.machineId ? { machineId: f.machineId } : {}),
       ...(f.open ? { endedAt: null } : {}),
       ...(f.from || f.to ? { startedAt: { ...(f.from ? { gte: f.from } : {}), ...(f.to ? { lte: f.to } : {}) } } : {}),
     };
+    const where: Prisma.MachineDowntimeWhereInput = { AND: [base, ...(await columns(req))] };
     const [total, rows] = await Promise.all([
       db.machineDowntime.count({ where }),
       db.machineDowntime.findMany({ where, orderBy: [{ startedAt: "desc" }, { id: "desc" }], skip: (f.page - 1) * f.pageSize, take: f.pageSize, include: { machine: { select: { code: true, name: true } }, reasonCode: { select: { code: true, description: true } }, session: { select: { sessionNo: true, workOrder: { select: { id: true, woNo: true } } } } } }),

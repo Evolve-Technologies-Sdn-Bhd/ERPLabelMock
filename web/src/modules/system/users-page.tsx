@@ -2,6 +2,7 @@ import { KeyRound, Pencil, Plus, UserCheck, UserX } from "lucide-react";
 import { useCallback, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router";
 import { ConfirmDialog, DataTable, PageHeader, SearchInput, type Column, type SortState } from "@/components/common";
+import { useColumnFilters } from "@/components/list-filters";
 import { Badge, Button, Checkbox, Dialog, Field, Input, Select } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { formatDateTime } from "@/lib/utils";
@@ -34,7 +35,8 @@ export function UsersPage() {
     [setParams],
   );
 
-  const users = useUsers({ page, q, status, roleId, sort: sortParam });
+  const filters = useColumnFilters("users");
+  const users = useUsers({ page, q, status, roleId, sort: sortParam, ...filters.query });
   const roles = useRoles();
   const [editing, setEditing] = useState<UserRow | "new" | null>(null);
   const [resetting, setResetting] = useState<UserRow | null>(null);
@@ -137,6 +139,7 @@ export function UsersPage() {
         pageCount={users.data?.meta.pageCount}
         total={users.data?.meta.total}
         onPage={(p) => setParam({ page: String(p) })}
+        filters={filters}
         onRowClick={canManage ? (u) => setEditing(u) : undefined}
         toolbar={
           <>

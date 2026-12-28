@@ -137,7 +137,18 @@ export function DeliveryCheck({ onOpen }: { onOpen: (workOrderId: string) => voi
         <div className="rounded-md edge bg-surface p-3 text-sm">
           <SearchInput value={q} onChange={setQ} placeholder="Search Job Order, order, customer" />
           {!rows.length && <p className="py-8 text-center text-muted">No Job Order here.</p>}
-          <Paged key={show} rows={rows}>
+          <Paged
+            key={show}
+            rows={rows}
+            filters={[
+              { key: "job", label: "Job Order", text: (j) => j.woNo },
+              { key: "pjo", label: "PJO no.", text: (j) => j.pjoNo },
+              { key: "part", label: "Part Code", text: (j) => j.fatherCode },
+              { key: "ref", label: "Customer ref.", text: (j) => j.customerRef ?? "" },
+              { key: "required", label: "Required", text: (j) => formatDate(j.requiredDate) },
+              { key: "ready", label: "Ready", text: (j) => formatDate(j.readyAt) },
+            ]}
+          >
             {(shown) => (
               <ul className="mt-2 divide-y divide-line">
                 {shown.map((j) => (

@@ -7,7 +7,8 @@ import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } 
 import { RecordLabelDialog } from "@/modules/labels/record-label";
 import { DataTable, ErrorState, LoadingState, PageHeader, Paged, SearchInput, Tabs, type Column } from "@/components/common";
 import { checkoutLabel, StatusBadge, statusLabel } from "@/components/status";
-import { Filter, FilterText } from "@/components/table-tools";
+import { FilterText } from "@/components/list-filters";
+import { Filter } from "@/components/table-tools";
 import { Badge, Button, Card, Field, Input, Select } from "@/components/ui";
 import { api } from "@/lib/api";
 import type { ReasonOption } from "./reason-select";
@@ -162,7 +163,7 @@ function PjoTable({ stage }: { stage?: PjoStage }) {
   const filtered = !!(status || floor || completedOn || Object.values(filter).some(Boolean));
   const text = (k: PjoFilter, label: string, whole = false) => (
     <Filter key={k} label={label} active={!!filter[k]}>
-      <FilterText label={label} whole={whole} value={filter[k]} onChange={(v) => set({ [k]: v })} />
+      <FilterText label={label} whole={whole} value={filter[k]} onChange={(v) => set({ [k]: whole ? v.replace(/^0+/, "") : v })} />
     </Filter>
   );
   const date = (k: PjoFilter, label: string) => (
@@ -1009,7 +1010,19 @@ export function JourneyView({ wo }: { wo: WoView }) {
         if (!sessions.length && !changes.length) return null;
         return (
           <Card key={p.id} title={`${p.seq}. ${p.process.name}`}>
-            <Paged rows={sessions}>
+            <Paged
+              rows={sessions}
+              filters={[
+                { key: "no", label: "Session", text: (s) => s.sessionNo },
+                { key: "machine", label: "Machine", text: (s) => s.machine.code },
+                { key: "operator", label: "Operator", text: (s) => s.operator ?? "" },
+                { key: "in", label: "Check In", text: (s) => formatDateTime(s.checkInAt) },
+                { key: "out", label: "Check Out", text: (s) => formatDateTime(s.checkOutAt) },
+                { key: "good", label: "Good", text: (s) => formatQty(s.goodQty) },
+                { key: "reject", label: "Reject", text: (s) => formatQty(s.rejectQty) },
+                { key: "result", label: "Result", text: (s) => statusLabel("session", s.status) },
+              ]}
+            >
             {(shown) => (
             <div className="relative -mx-4 overflow-x-auto">
               <table className="w-full text-left text-sm">

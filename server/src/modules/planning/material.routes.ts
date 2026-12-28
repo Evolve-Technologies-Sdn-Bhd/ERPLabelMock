@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { MaterialTxnType, Prisma } from "../../generated/prisma/client";
 import type { Deps } from "../../deps";
 import { addDays, DAY_KEY, dayKey } from "../../lib/day";
+import { by, columnFilters } from "../../lib/column-filter";
 import { errors } from "../../lib/errors";
 import { body, idParam, ok, pageMeta, params, query } from "../../lib/http";
 import { isQtyInput, q } from "../../lib/qty";
@@ -115,6 +116,15 @@ export function materialMovementRoutes(deps: Deps) {
     res.json(ok({ requireIqc: line.material.requireIqc, lots: await mat.iqcLots(db, line.materialId), booked: line.mrs.wmsStatus ? line.bookings.map((b) => ({ lotRef: b.lot.lotRef, qty: q(b.qty) })) : null }));
   });
 
+  /** Separate filters of the list (web: config/list-filters.ts). */
+  const mrsColumns = columnFilters<Prisma.MaterialRequisitionWhereInput>(db, {
+    no: by.text((c) => ({ mrsNo: c })),
+    job: by.text((c) => ({ workOrder: { woNo: c } })),
+    pjo: by.text((c) => ({ workOrder: { pjo: { pjoNo: c } } })),
+    partCode: by.text((_c, term) => ({ workOrder: { pjo: { bom: codeContains(term) } } })),
+    material: by.text((c) => ({ lines: { some: { materialCode: c } } })),
+    created: by.moment((r) => ({ createdAt: r })),
+  });
   r.get("/requisitions", requireAnyPermission(...MATERIAL_VIEW), async (req, res) => {
     const f = query(
       req,
@@ -143,13 +153,14 @@ export function materialMovementRoutes(deps: Deps) {
       : f.withOnHand
         ? [{ transactions: { some: { epcId: epc.id } } }]
         : [{ status: { in: ["OPEN", "PARTIALLY_ISSUED", "ISSUED"] }, workOrder: { status: { in: ["PLANNED", "RELEASED", "IN_PROGRESS", "PARTIALLY_COMPLETED"] } }, lines: { some: { materialId: epc.materialId } } }];
-    const where: Prisma.MaterialRequisitionWhereInput = {
+    const base: Prisma.MaterialRequisitionWhereInput = {
       ...(f.status ? { status: { in: f.status } } : {}),
       ...(f.workOrderId ? { workOrderId: f.workOrderId } : {}),
       ...(f.activeJob ? { workOrder: { status: { in: ["PLANNED", "RELEASED", "IN_PROGRESS", "PARTIALLY_COMPLETED", "ON_HOLD"] } } } : {}),
       ...(f.withOnHand ? { status: { notIn: ["CLOSED", "CANCELLED"] }, lines: { some: { OR: [{ issuedQty: { gt: 0 } }, { additionalQty: { gt: 0 } }] } } } : {}),
       ...(f.q ? { OR: [{ mrsNo: { contains: f.q } }, { workOrder: { woNo: { contains: f.q } } }, { workOrder: { pjo: { pjoNo: { contains: f.q } } } }, { lines: { some: { materialCode: { contains: f.q } } } }, ...byEpc] } : {}),
     };
+    const where: Prisma.MaterialRequisitionWhereInput = { AND: [base, ...(await mrsColumns(req))] };
     const [total, rows] = await Promise.all([
       db.materialRequisition.count({ where }),
       db.materialRequisition.findMany({
@@ -305,6 +316,25 @@ export function materialMovementRoutes(deps: Deps) {
   movement("SCRAP", "shopfloor.scrap.record");
 
   /** Material Movement register (tabs: MRS Additional Issued, MRS Return, MRS Reject, Scrap Bad Material, All). */
+  /** Separate filters of the list (web: config/list-filters.ts). */
+  const movementColumns = columnFilters<Prisma.MaterialTransactionWhereInput>(db, {
+    no: by.text((c) => ({ txnNo: c })),
+    mrs: by.text((c) => ({ mrs: { mrsNo: c } })),
+    job: by.text((c) => ({ mrs: { workOrder: { woNo: c } } })),
+    material: by.text((c) => ({ line: { materialCode: c } })),
+    description: by.text((c) => ({ line: { materialDescription: c } })),
+    qty: by.number((r) => ({ qty: r })),
+    uom: by.text((c) => ({ uom: c })),
+    lot: by.text((c) => ({ lotRef: c })),
+    wms: by.text((c) => ({ wmsRef: c })),
+    reason: by.text((c) => ({ reasonCode: { is: { OR: [{ code: c }, { description: c }] } } })),
+    machine: by.text(async (c) => ({ machineId: { in: (await db.machine.findMany({ where: { code: c }, select: { id: true } })).map((m) => m.id) } })),
+    process: by.text(async (c) => {
+      const steps = (await db.materialTransaction.findMany({ where: { woProcessId: { not: null } }, distinct: ["woProcessId"], select: { woProcessId: true } })).map((x) => x.woProcessId!);
+      return { woProcessId: { in: (await db.workOrderProcess.findMany({ where: { id: { in: steps }, process: { name: c } }, select: { id: true } })).map((s) => s.id) } };
+    }),
+    by: by.person((ids) => ({ createdById: ids })),
+  });
   r.get("/transactions", requireAnyPermission(...MATERIAL_VIEW), async (req, res) => {
     const f = query(
       req,
@@ -318,11 +348,12 @@ export function materialMovementRoutes(deps: Deps) {
         to: day.optional(),
       }),
     );
-    const where: Prisma.MaterialTransactionWhereInput = {
+    const base: Prisma.MaterialTransactionWhereInput = {
       ...(f.type ? { type: f.type } : {}),
       ...(f.from || f.to ? { createdAt: { ...(f.from ? { gte: new Date(`${f.from}T00:00:00`) } : {}), ...(f.to ? { lt: new Date(`${addDays(f.to, 1)}T00:00:00`) } : {}) } } : {}),
       ...(f.q ? { OR: [{ txnNo: { contains: f.q } }, { lotRef: { contains: f.q } }, { epc: { is: { epcNo: { contains: f.q } } } }, { wmsRef: { contains: f.q } }, { mrs: { mrsNo: { contains: f.q } } }, { line: { materialCode: { contains: f.q } } }] } : {}),
     };
+    const where: Prisma.MaterialTransactionWhereInput = { AND: [base, ...(await movementColumns(req))] };
     const [total, rows] = await Promise.all([
       db.materialTransaction.count({ where }),
       db.materialTransaction.findMany({

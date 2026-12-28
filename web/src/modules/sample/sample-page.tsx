@@ -3,6 +3,7 @@ import { Check, Plus, Star, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { DataTable, ErrorState, LoadingState, PageHeader, SearchInput, type Column } from "@/components/common";
+import { useColumnFilters } from "@/components/list-filters";
 import { StatusBadge } from "@/components/status";
 import { FormDialog, LookupField, useUrlFilters, type Picked } from "@/components/forms";
 import { Badge, Button, Card, Field, Input, Select, Textarea, type Tone } from "@/components/ui";
@@ -145,7 +146,8 @@ export function SampleRequestPage() {
   const { can } = useAuth();
   const navigate = useNavigate();
   const { get, set, page } = useUrlFilters();
-  const p = { page, q: get("q"), status: get("status") || "OPEN", sampleType: get("type"), source: get("source") };
+  const filters = useColumnFilters("samples");
+  const p = { page, q: get("q"), status: get("status") || "OPEN", sampleType: get("type"), source: get("source"), ...filters.query };
   const list = useQuery({ queryKey: ["samples", p], queryFn: () => api.list<RequestRow>(`/samples${qs({ ...p, status: p.status === "ALL" ? "" : p.status })}`), placeholderData: (prev) => prev });
   const [adding, setAdding] = useState(false);
   const columns: Column<RequestRow>[] = [
@@ -208,6 +210,7 @@ export function SampleRequestPage() {
         pageCount={list.data?.meta.pageCount}
         total={list.data?.meta.total}
         onPage={(n) => set({ page: String(n) })}
+        filters={filters}
         onRowClick={(r) => navigate(`/sample/sample-request/${r.id}`)}
         toolbar={
           <>

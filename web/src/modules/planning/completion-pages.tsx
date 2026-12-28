@@ -2,7 +2,7 @@ import { AlertTriangle, CheckCircle2, XCircle } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
 import { ErrorState, LoadingState, PageHeader, Paged } from "@/components/common";
-import { StatusBadge } from "@/components/status";
+import { StatusBadge, statusLabel } from "@/components/status";
 import { Badge, Button, Card, Checkbox, Dialog, Field, Input, Textarea } from "@/components/ui";
 import { api } from "@/lib/api";
 import { formatDateTime, formatQty } from "@/lib/utils";
@@ -213,7 +213,21 @@ export function CompletionDetailPage() {
         {c.materials.length === 0 ? (
           <p className="py-4 text-center text-sm text-muted">No Material Requisition Sheet was raised for this order.</p>
         ) : (
-          <Paged rows={c.materials.flatMap((m) => m.lines.map((l) => ({ m, l })))}>
+          <Paged
+            rows={c.materials.flatMap((m) => m.lines.map((l) => ({ m, l })))}
+            filters={[
+              { key: "mrs", label: "MRS", text: ({ m }) => m.mrsNo },
+              { key: "status", label: "Status", text: ({ m }) => statusLabel("mrs", m.status) },
+              { key: "material", label: "Material", text: ({ l }) => l.materialCode },
+              { key: "requested", label: "Requested", text: ({ l }) => formatQty(l.requested) },
+              { key: "issued", label: "Issued", text: ({ l }) => formatQty(l.issued) },
+              { key: "additional", label: "Additional", text: ({ l }) => formatQty(l.additional) },
+              { key: "returned", label: "Returned", text: ({ l }) => formatQty(l.returned) },
+              { key: "rejected", label: "Rejected", text: ({ l }) => formatQty(l.rejected) },
+              { key: "scrapped", label: "Scrapped", text: ({ l }) => formatQty(l.scrapped) },
+              { key: "net", label: "Net to production", text: ({ l }) => formatQty(l.onHand) },
+            ]}
+          >
           {(shown) => (
           <div className="relative overflow-x-auto">
             <ul className="divide-y divide-line sm:hidden">

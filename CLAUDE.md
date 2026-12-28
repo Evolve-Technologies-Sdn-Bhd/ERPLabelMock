@@ -170,6 +170,9 @@ Run typecheck, test and build before declaring work done.
   Steps are numbered in tens, in one column; machine = assigned, else planned, else the card's default machines; pick list = calculated need rounded up
   (packs to one decimal); an entry without data stays blank. `orderType` / `soItemRemark` (PJO) and Customer Master `area` are only printed.
   `server/tests/production-order-sheet.test.ts`.
+- **Material Requisition Sheet (2026-12-28, user request):** a formal form on one A4 portrait page (`DocTypeDef.formal`): look of the Production
+  Order sheet (serif, black rules), title left and MRS barcode right under the letterhead, details as lines, boxes to sign (`Signatures boxed`).
+  Up to about 17 material lines fit one page with the letterhead picture; more continue on a next page, never cut off.
 - **Labels (2026-12-09, user request):** shipping, machine and Job Order labels all
   print through a label template of their type (System › Label Templates): fields,
   order, caption, size, barcode, company / logo, title, bottom line; one default per

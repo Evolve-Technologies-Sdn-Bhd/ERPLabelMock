@@ -37,7 +37,7 @@ export interface SectionDef {
   label: string;
   kind: "fields" | "table" | "text" | "image" | "revision" | "lines" | "winding" | "route";
   /** Table columns, in the default order. */
-  columns?: { key: string; label: string; align?: "right" | "center"; blank?: boolean; off?: boolean }[];
+  columns?: { key: string; label: string; align?: "right" | "center"; blank?: boolean; off?: boolean; /** Share of the table width, when the usual one does not suit. */ weight?: number }[];
   /** Off by default (the user can turn it on). */
   off?: boolean;
   /** Customer's sheet look: a table without a grid, a text under a ruled heading. */
@@ -60,6 +60,8 @@ export interface DocTypeDef {
   bare?: boolean;
   /** The customer's own sheet: letterhead picture, title at the left under it, serif type, no footer. */
   sheet?: boolean;
+  /** A formal company form in the look of the customer's sheet: black serif type, ruled table, title left and barcode right under the letterhead, boxes to sign. */
+  formal?: boolean;
   /** Section that came with the present content: a template saved without it takes the built-in content. */
   since?: string;
 }
@@ -114,22 +116,37 @@ export const DOC_TYPES: DocTypeDef[] = [
   {
     type: "MRS",
     label: "Material Requisition Sheet",
-    title: "Material Requisition Sheet",
-    hint: "Store picking and issue record: lines with requested / issued balances and movements.",
+    title: "MATERIAL REQUISITION SHEET",
+    hint: "Formal store form: requisition details, lines with requested / issued balances, and boxes to sign.",
     sections: [
-      { key: "details", label: "Requisition", kind: "fields" },
+      { key: "details", label: "Requisition", kind: "lines", untitled: true },
       {
         key: "lines",
         label: "Material lines",
         kind: "table",
-        columns: [col("lineNo", "#", "center"), col("materialCode", "Material Code"), col("description", "Description"), col("uom", "UOM"), col("requested", "Requested", "right"), col("issued", "Issued", "right"), col("additional", "Additional", "right"), col("returned", "Returned", "right"), col("rejected", "Rejected", "right"), col("remaining", "To issue", "right"), col("lot", "Lot / roll", undefined, true), optional("calculated", "Calculated need")],
+        untitled: true,
+        // Weights are millimetres of the 190 mm between the margins of an A4 portrait.
+        columns: [
+          { ...col("lineNo", "No.", "center"), weight: 8 },
+          { ...col("materialCode", "Material Code"), weight: 25 },
+          { ...col("description", "Description"), weight: 38 },
+          { ...col("uom", "UOM"), weight: 11 },
+          { ...col("requested", "Requested", "right"), weight: 16 },
+          { ...col("issued", "Issued", "right"), weight: 14 },
+          { ...col("additional", "Additional", "right"), weight: 16 },
+          { ...col("returned", "Returned", "right"), weight: 14 },
+          { ...col("rejected", "Rejected", "right"), weight: 14 },
+          { ...col("remaining", "To issue", "right"), weight: 14 },
+          { ...col("lot", "Lot / roll", undefined, true), weight: 20 },
+          { ...optional("calculated", "Calculated need"), weight: 30 },
+        ],
       },
-      { key: "movements", label: "Movements", kind: "table", off: true, columns: [col("txnNo", "Txn"), col("type", "Type"), col("material", "Material"), col("qty", "Qty", "right"), col("lot", "Lot"), col("by", "By"), col("at", "At")] },
-      { key: "remarks", label: "Remarks", kind: "text" },
+      { key: "movements", label: "Movements", kind: "table", off: true, columns: [{ ...col("txnNo", "Txn"), weight: 1.6 }, col("type", "Type"), col("material", "Material"), col("qty", "Qty", "right"), col("lot", "Lot"), col("by", "By"), col("at", "At")] },
+      { key: "remarks", label: "Remarks", kind: "text", plain: true },
     ],
     signatures: ["Requested by", "Issued by (store)", "Received by"],
     barcode: true,
-    orientation: "landscape",
+    formal: true,
   },
   {
     type: "MASTER_CARD",
@@ -196,8 +213,9 @@ export function defaultLayout(t: DocType): DocLayout {
   const d = docTypeDef(t);
   const full = !d.bare;
   const sheet = !!d.sheet;
+  const plain = sheet || !!d.formal;
   return {
-    page: { size: "A4", orientation: d.orientation ?? "portrait", marginMm: full && !sheet ? 12 : 10, fontSizePt: full ? 9 : 8, accent: full && !sheet ? "primary" : "neutral", density: full && !sheet ? "comfortable" : "compact" },
+    page: { size: "A4", orientation: d.orientation ?? "portrait", marginMm: full && !plain ? 12 : 10, fontSizePt: d.formal ? 10 : full ? 9 : 8, accent: full && !plain ? "primary" : "neutral", density: full && !plain ? "comfortable" : "compact" },
     header: {
       showLetterhead: true,
       showLogo: full,
@@ -205,11 +223,11 @@ export function defaultLayout(t: DocType): DocLayout {
       showCompanyName: full,
       showAddress: full,
       showContact: full,
-      showRegistration: sheet,
+      showRegistration: plain,
       title: d.title,
       subtitle: "",
-      showDocNo: full && !sheet,
-      showDocDate: full && !sheet,
+      showDocNo: full && !plain,
+      showDocDate: full && !plain,
       showBarcode: !!d.barcode,
       repeat: sheet ? "first" : "all",
       divider: !sheet,

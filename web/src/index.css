@@ -220,6 +220,8 @@ body {
 }
 /* The customer's Production Order sheet: black serif type, as on the paper form. */
 .doc-sheet { font-family: "Times New Roman", Tinos, "Liberation Serif", serif; line-height: 1.25; --doc-ink: #000000; }
+/* A formal company form (Material Requisition Sheet): the same type, black rules. */
+.doc-formal { --doc-line: #000000; --doc-muted: #000000; }
 .doc-accent-primary { --doc-accent: #1d4ed8; --doc-accent-soft: #e8efff; }
 .doc-accent-neutral { --doc-accent: #111827; --doc-accent-soft: #eef1f5; }
 .doc-accent-success { --doc-accent: #15803d; --doc-accent-soft: #e7f6ec; }

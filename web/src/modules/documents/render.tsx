@@ -255,11 +255,25 @@ function Header({ type, layout, letterhead, data, first, onPicture }: Props & { 
       )}
     </div>
   );
+  // The one barcode of the sheet (the job no.), right of the centred title.
+  const jobNo = data.blocks.route?.kind === "route" ? data.blocks.route.jobNo : null;
   if (sheet)
     return (
       <div className={cn("mb-[2mm]", hd.divider && "doc-accent-border border-b-2 pb-[3mm]")}>
         {picture ? <img src={picture} alt={letterhead?.companyName ?? ""} onLoad={onPicture} className="block max-h-[34mm] w-full object-contain object-left" /> : brand}
-        <div className="mt-[2mm]">{title}</div>
+        <div className="mt-[2mm] grid grid-cols-[minmax(45mm,1fr)_auto_minmax(45mm,1fr)] items-center gap-x-[3mm]">
+          <div className="col-start-2 min-w-0">{title}</div>
+          {jobNo && (
+            <div className="col-start-3 ml-auto w-full max-w-[62mm]">
+              <div className="doc-barcode h-[12mm]">
+                <Barcode value={jobNo} scale={3} height={11} text={false} />
+              </div>
+              <p className="mt-[0.5mm] text-right">
+                Job No&nbsp;&nbsp;: <span className="font-semibold">{jobNo}</span>
+              </p>
+            </div>
+          )}
+        </div>
         {hd.extraText && <p className="mt-[2mm] text-[0.9em] whitespace-pre-line">{hd.extraText}</p>}
       </div>
     );
@@ -405,7 +419,7 @@ function Winding({ position, note }: { position: number | null; note: string }) 
   );
 }
 
-/** One barcode for the whole Job Order, then its processes; no Check In / Check Out boxes (user request 2026-12-24). */
+/** The processes of the Job Order, one under the other (user request 2026-12-25); its one barcode is beside the title (user request 2026-12-25), no Check In / Check Out boxes (2026-12-24). */
 function Route({ block }: { block: Extract<Block, { kind: "route" }> }) {
   if (!block.jobNo) return <p className="doc-muted">No Job Order yet: the barcode prints once it is made.</p>;
   const head = (
@@ -417,19 +431,8 @@ function Route({ block }: { block: Extract<Block, { kind: "route" }> }) {
   );
   return (
     <div>
-      <div className="mb-[3mm] flex items-center gap-[5mm]">
-        <div className="doc-barcode doc-barcode-left h-[13mm] w-[70mm]">
-          <Barcode value={block.jobNo} scale={3} height={11} text={false} />
-        </div>
-        <p>
-          Job No&nbsp;&nbsp;: <span className="font-semibold">{block.jobNo}</span>
-        </p>
-      </div>
-      <div className="doc-rule grid grid-cols-2 gap-x-[8mm] border-y py-[1mm]">
-        {head}
-        {block.steps.length > 1 ? head : <span />}
-      </div>
-      <div className="grid grid-cols-2 gap-x-[8mm] gap-y-[3mm] pt-[1.5mm]">
+      <div className="doc-rule border-y py-[1mm]">{head}</div>
+      <div className="space-y-[1.5mm] pt-[1.5mm]">
         {block.steps.map((s) => (
           <div key={s.seq} className="grid grid-cols-[13mm_1.35fr_1fr]">
             <span>{s.seq}</span>

@@ -166,8 +166,8 @@ Run typecheck, test and build before declaring work done.
   `nextSoNo()` / `nextPjoNo()` (`planning/order-no.ts`). Without a sales order no. (sample, order by hand) it stays `PJO-<year>-<number>`.
 - **Production Order sheet (2026-12-24, user request):** the PJO prints as the customer's own form (`DocTypeDef.sheet`, serif, letterhead
   picture, no footer): `productionOrder()` in `documents/data.ts`, content only from `productionSheet()` (`planning/production-sheet.ts`,
-  `GET …/production-job-orders/:id/sheet`). **One barcode = the job no.**, never one per process; a draft prints the same from its Master Card.
-  Steps are numbered in tens; machine = assigned, else planned, else the card's default machines; pick list = calculated need rounded up
+  `GET …/production-job-orders/:id/sheet`). **One barcode = the job no.**, right of the title (2026-12-25, user request), never one per process; a draft prints the same from its Master Card.
+  Steps are numbered in tens, in one column; machine = assigned, else planned, else the card's default machines; pick list = calculated need rounded up
   (packs to one decimal); an entry without data stays blank. `orderType` / `soItemRemark` (PJO) and Customer Master `area` are only printed.
   `server/tests/production-order-sheet.test.ts`.
 - **Labels (2026-12-09, user request):** shipping, machine and Job Order labels all

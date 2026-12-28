@@ -73,7 +73,7 @@ export const DOC_TYPES: DocTypeDef[] = [
     type: "PJO",
     label: "Production Job Order",
     title: "PRODUCTION ORDER",
-    hint: "The customer's Production Order sheet: order, label, printing direction, pick list and the process route with one barcode (the job no.).",
+    hint: "The customer's Production Order sheet: order, label, printing direction, pick list and the process route, with one barcode (the job no.) beside the title.",
     sections: [
       { key: "order", label: "Order details", kind: "lines", untitled: true },
       { key: "product", label: "Label", kind: "lines", untitled: true },

@@ -235,8 +235,6 @@ body {
 .doc-paper .doc-marked { background: var(--doc-ink); color: #ffffff; }
 .doc-paper .doc-barcode canvas,
 .doc-paper .doc-barcode img { max-height: 100%; max-width: 100%; margin-left: auto; }
-.doc-paper .doc-barcode-left canvas,
-.doc-paper .doc-barcode-left img { margin-left: 0; }
 .doc-page { flex-shrink: 0; overflow: hidden; box-shadow: 0 1px 4px rgb(15 23 42 / 0.18); }
 .print-docs { display: none; }
 .doc-export { position: fixed; left: -100000px; top: 0; }

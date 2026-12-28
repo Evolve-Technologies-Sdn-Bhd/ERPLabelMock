@@ -7,7 +7,7 @@ import { errors } from "../../lib/errors";
 import { body, changes, idParam, ok, pageMeta, params, query } from "../../lib/http";
 import type { Tx } from "../../lib/prisma";
 import { D, isQtyInput, q } from "../../lib/qty";
-import { requirePermission } from "../../middleware/auth";
+import { requireAnyPermission, requirePermission } from "../../middleware/auth";
 import { requireUser } from "../../middleware/context";
 import { diff, recordAudit } from "../audit/audit.service";
 import { code, dec, measure, statusSchema, text, wholeNumber } from "../masterdata/fields";
@@ -204,7 +204,7 @@ export function materialRoutes(deps: Deps) {
   }
 
   /** Active units for pickers (the Unit of Measure master). */
-  r.get("/uoms", requirePermission("bom.view"), async (_req, res) => {
+  r.get("/uoms", requireAnyPermission("bom.view", "core.product.view"), async (_req, res) => {
     const rows = await db.unitOfMeasure.findMany({ where: { status: "ACTIVE" }, orderBy: [{ kind: "asc" }, { code: "asc" }] });
     res.json(ok(rows.map((u) => ({ code: u.code, label: u.name, kind: u.kind, decimals: u.decimals }))));
   });
@@ -223,7 +223,7 @@ export function materialRoutes(deps: Deps) {
     obsolete: by.yesNo((yes) => ({ obsolete: yes })),
     updated: by.moment((r) => ({ updatedAt: r })),
   });
-  r.get("/", requirePermission("bom.view"), async (req, res) => {
+  r.get("/", requireAnyPermission("bom.view", "core.product.view"), async (req, res) => {
     const q0 = query(req, listSchema);
     const [field, dir] = q0.sort.split(":") as [string, "asc" | "desc"];
     const base: Prisma.MaterialWhereInput = {
@@ -255,7 +255,7 @@ export function materialRoutes(deps: Deps) {
   });
 
   /** Picker: active parts (not finished goods) matching code or description, codes first. */
-  r.get("/lookup", requirePermission("bom.view"), async (req, res) => {
+  r.get("/lookup", requireAnyPermission("bom.view", "core.product.view"), async (req, res) => {
     const { q: term } = query(req, z.object({ q: z.string().trim().max(60).default("") }));
     const rows = await db.material.findMany({
       where: { status: "ACTIVE", partType: { not: "FINISHED_GOOD" }, ...(term ? { OR: [{ code: { startsWith: term } }, { code: { contains: term } }, { description: { contains: term } }] } : {}) },
@@ -268,7 +268,7 @@ export function materialRoutes(deps: Deps) {
     res.json(ok(rows.map((m) => ({ ...m, category: m.category?.name ?? null }))));
   });
 
-  r.get("/:id", requirePermission("bom.view"), async (req, res) => {
+  r.get("/:id", requireAnyPermission("bom.view", "core.product.view"), async (req, res) => {
     const { id } = params(req, idParam);
     const m = await db.material.findUnique({
       where: { id },

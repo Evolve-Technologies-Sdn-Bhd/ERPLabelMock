@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { Deps } from "../../deps";
 import { errors } from "../../lib/errors";
 import { body, changes, idParam, ok, params, query } from "../../lib/http";
-import { requirePermission } from "../../middleware/auth";
+import { requireAnyPermission, requirePermission } from "../../middleware/auth";
 import { requireUser } from "../../middleware/context";
 import { diff, recordAudit } from "../audit/audit.service";
 import { code, statusSchema, text } from "./fields";
@@ -32,7 +32,7 @@ const groupSchema = z.object({
 export function partTaxonomyRoutes(deps: Deps) {
   const r = Router();
   const { db } = deps;
-  const VIEW = requirePermission("bom.view");
+  const VIEW = requireAnyPermission("bom.view", "core.product.view");
   const MANAGE = requirePermission("bom.material.manage");
 
   // ----- Part Category ------------------------------------------------------

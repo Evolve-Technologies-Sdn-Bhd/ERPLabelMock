@@ -29,7 +29,7 @@ const conditionTone = (c: DieCondition) => (c === "GOOD" ? "success" : c === "WO
 
 export function DieCutPage() {
   const { can } = useAuth();
-  const manage = can("planning.master.manage");
+  const manage = can("core.tooling.manage");
   const [params, setParams] = useSearchParams();
   const get = (k: string) => params.get(k) ?? "";
   const set = (patch: Record<string, string>) =>

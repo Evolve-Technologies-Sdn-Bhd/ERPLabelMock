@@ -36,8 +36,12 @@ export interface RoleDetail extends RoleRef {
 export interface PermissionDef {
   key: string;
   module: string;
+  /** The page it belongs to. */
   area: string;
+  /** What it allows, in a few words. */
   description: string;
+  /** Also a task of the handheld: [group, what it allows there]. */
+  handheld?: [string, string];
 }
 export interface AuditRow {
   id: string;

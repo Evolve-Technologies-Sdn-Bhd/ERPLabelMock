@@ -56,8 +56,8 @@ export const toolState = (t: Pick<Row, "status" | "condition" | "verifiedAt" | "
 export function printToolRoutes(deps: Deps) {
   const r = Router();
   const { db } = deps;
-  const VIEW = requirePermission("planning.master.view");
-  const MANAGE = requirePermission("planning.master.manage");
+  const VIEW = requirePermission("core.tooling.view");
+  const MANAGE = requirePermission("core.tooling.manage");
   const view = (t: Row, names: Map<string, string>) => ({
     id: t.id,
     code: t.code,
@@ -212,13 +212,13 @@ export function printToolRoutes(deps: Deps) {
     res.json(ok(await one(id)));
   });
 
-  r.get("/:id/usages", requireAnyPermission("planning.master.view", "planning.jo.view"), async (req, res) => {
+  r.get("/:id/usages", requireAnyPermission("core.tooling.view", "planning.jo.view"), async (req, res) => {
     const rows = await db.printToolUsage.findMany({ where: { toolId: params(req, idParam).id }, orderBy: { id: "desc" }, take: 100, include: { workOrder: { select: { id: true, woNo: true } } } });
     const names = await userNames(db, rows.map((u) => u.createdById));
     res.json(ok(rows.map((u) => ({ id: u.id.toString(), workOrder: u.workOrder, impressions: u.impressions, note: u.note, createdAt: u.createdAt, createdBy: names.get(u.createdById) ?? null }))));
   });
   /** Impressions run. A negative number corrects an earlier entry and needs a note. */
-  r.post("/:id/usages", requireAnyPermission("planning.master.manage", "shopfloor.output.record"), async (req, res) => {
+  r.post("/:id/usages", requireAnyPermission("core.tooling.manage", "shopfloor.output.record"), async (req, res) => {
     const user = requireUser(req);
     const { id } = params(req, idParam);
     const input = body(req, z.object({ workOrderId: idOrNull, impressions: z.number({ message: "Enter the impressions" }).int("Whole numbers only").min(-2_000_000_000).max(2_000_000_000).refine((n) => n !== 0, "Enter the impressions"), note: text(255), clientTxnId: z.string().trim().min(8, "Missing transaction id").max(64) }));

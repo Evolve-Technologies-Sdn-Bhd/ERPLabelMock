@@ -137,7 +137,7 @@ export function DashboardPage() {
     }, { replace: true });
   const dash = useQuery({ queryKey: ["dashboard", period, processId], queryFn: () => api.get<Dash>(`/dashboard${qs({ period, processId: processId || undefined })}`), refetchInterval: 60_000, placeholderData: (p) => p });
   const processes = useProcesses("ACTIVE");
-  const showProcess = can("planning.master.view") && (processes.data?.length ?? 0) > 0;
+  const showProcess = can("core.process.view") && (processes.data?.length ?? 0) > 0;
   const d = dash.data;
   const [layout, setLayout] = useLayout("whiteboard-layout", session?.user.id, SECTIONS);
   const [arranging, setArranging] = useState(false);

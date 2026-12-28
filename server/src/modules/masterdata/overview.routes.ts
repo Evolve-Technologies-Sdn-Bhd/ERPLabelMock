@@ -12,30 +12,30 @@ import { toolState } from "./print-tools.routes";
  * view. An item under "attention" always follows a rule that exists elsewhere
  * (named next to it); an optional entry that is empty is never listed.
  */
-type Permission = "bom.view" | "planning.master.view" | "shopfloor.routine.view" | "qc.defect.view" | "qc.iqc.view" | "planning.mrs.view" | "planning.epc.view" | "qc.colour.view";
 /** The permission of each master's page and the audit entities it shows (keys = page ids in the web menu). */
-const MASTERS: { page: string; permission: Permission; entities: string[] }[] = [
-  { page: "product-master", permission: "bom.view", entities: ["material"] },
-  { page: "part-group-master", permission: "bom.view", entities: ["part_group"] },
-  { page: "part-category-master", permission: "bom.view", entities: ["part_category"] },
-  { page: "unit-of-measure", permission: "bom.view", entities: ["uom"] },
+const MASTERS: { page: string; permission: string; entities: string[] }[] = [
+  { page: "product-master", permission: "core.product.view", entities: ["material"] },
+  { page: "part-group-master", permission: "core.product.view", entities: ["part_group"] },
+  { page: "part-category-master", permission: "core.product.view", entities: ["part_category"] },
+  { page: "unit-of-measure", permission: "core.unit.view", entities: ["uom"] },
   { page: "epc", permission: "planning.epc.view", entities: ["epc_tag"] },
-  { page: "print-tool-master", permission: "planning.master.view", entities: ["print_tool"] },
-  { page: "process", permission: "planning.master.view", entities: ["process"] },
+  { page: "print-tool-master", permission: "core.tooling.view", entities: ["print_tool"] },
+  { page: "process", permission: "core.process.view", entities: ["process"] },
   { page: "routine-master", permission: "shopfloor.routine.view", entities: ["routine"] },
-  { page: "machine", permission: "planning.master.view", entities: ["machine"] },
-  { page: "machine-category", permission: "planning.master.view", entities: ["machine_category"] },
-  { page: "handheld-device", permission: "planning.master.view", entities: ["handheld_device"] },
-  { page: "shift-calendar", permission: "planning.master.view", entities: ["shift", "plant_calendar_day"] },
+  { page: "machine", permission: "core.machine.view", entities: ["machine"] },
+  { page: "machine-category", permission: "core.machine.view", entities: ["machine_category"] },
+  { page: "handheld-device", permission: "core.device.view", entities: ["handheld_device"] },
+  { page: "shift-calendar", permission: "core.calendar.view", entities: ["shift", "plant_calendar_day"] },
   { page: "defect-master", permission: "qc.defect.view", entities: ["defect_code"] },
-  { page: "inspection-template", permission: "qc.iqc.view", entities: ["inspection_template"] },
-  { page: "reason-code", permission: "planning.mrs.view", entities: ["reason_code"] },
+  { page: "inspection-template", permission: "qc.template.view", entities: ["inspection_template"] },
+  { page: "reason-code", permission: "planning.reason.view", entities: ["reason_code"] },
   { page: "colour-standard-master", permission: "qc.colour.view", entities: ["colour_standard"] },
-  { page: "customer-master", permission: "bom.view", entities: ["customer"] },
-  { page: "end-user-master", permission: "bom.view", entities: ["end_user"] },
-  { page: "supplier-master", permission: "bom.view", entities: ["supplier"] },
-  { page: "warehouse-master", permission: "bom.view", entities: ["warehouse", "storage_location"] },
+  { page: "customer-master", permission: "core.customer.view", entities: ["customer"] },
+  { page: "end-user-master", permission: "core.enduser.view", entities: ["end_user"] },
+  { page: "supplier-master", permission: "core.supplier.view", entities: ["supplier"] },
+  { page: "warehouse-master", permission: "core.warehouse.view", entities: ["warehouse", "storage_location"] },
 ];
+const pagePermission = (page: string) => MASTERS.find((m) => m.page === page)!.permission;
 /** Written on a master record by daily work: not a change of the master. */
 const DAILY_WORK = ["DOWNTIME_STARTED", "DOWNTIME_ENDED", "PRINT_TOOL_USED"];
 const REASON_CATEGORIES = ["ADDITIONAL_ISSUE", "REJECT", "SCRAP", "DOWNTIME", "BREAKDOWN", "MACHINE_CHANGE", "HOLD"] as const;
@@ -62,7 +62,7 @@ export function masterOverviewRoutes(deps: Deps) {
   r.get("/overview", requireAnyPermission(...new Set(MASTERS.map((m) => m.permission))), async (req, res) => {
     const user = requireUser(req);
     const masters = MASTERS.filter((m) => user.permissions.has(m.permission));
-    const sees = (p: Permission) => user.permissions.has(p);
+    const sees = (p: string) => user.permissions.has(p);
 
     const [counts, attention, changes] = await Promise.all([
       Promise.all(masters.map(async (m) => ({ page: m.page, ...(await countOf(m.page)) }))),
@@ -119,13 +119,13 @@ export function masterOverviewRoutes(deps: Deps) {
     }
   }
 
-  async function attentionList(sees: (p: Permission) => boolean): Promise<Attention[]> {
+  async function attentionList(sees: (p: string) => boolean): Promise<Attention[]> {
     const out: Attention[] = [];
     const add = (item: Omit<Attention, "count" | "records">, rows: { id?: string; label: string }[], count = rows.length) => {
-      if (count) out.push({ ...item, count, records: rows.slice(0, RECORDS_SHOWN).map((x) => ({ id: x.id ?? null, label: x.label })) });
+      if (count && sees(pagePermission(item.page))) out.push({ ...item, count, records: rows.slice(0, RECORDS_SHOWN).map((x) => ({ id: x.id ?? null, label: x.label })) });
     };
 
-    if (sees("planning.master.view")) {
+    if (["core.calendar.view", "core.process.view", "core.machine.view", "core.tooling.view"].some(sees)) {
       const [shifts, machines, processes, tools] = await Promise.all([
         db.shift.count({ where: { status: "ACTIVE" } }),
         db.machine.findMany({
@@ -159,7 +159,7 @@ export function masterOverviewRoutes(deps: Deps) {
       add({ key: "tool-not-verified", page: "print-tool-master", title: "Print tools waiting for the pre-press check", reason: "They are shown as not ready for the Job Orders of their artwork.", action: "Check the tool against its artwork" }, state("NOT_VERIFIED"));
     }
 
-    if (sees("bom.view")) {
+    if (sees("core.product.view") || sees("core.warehouse.view")) {
       const noCategory = { status: "ACTIVE" as const, categoryId: null, partType: { not: "FINISHED_GOOD" as const } };
       const [materials, materialCount, warehouses] = await Promise.all([
         db.material.findMany({ where: noCategory, orderBy: { code: "asc" }, take: RECORDS_SHOWN, select: { id: true, code: true } }),
@@ -176,13 +176,13 @@ export function masterOverviewRoutes(deps: Deps) {
       // waste.ts: RUNNING waste needs a defect
       add({ key: "no-production-defect", page: "defect-master", title: "No defect for production", reason: "Running waste can't be recorded on the floor without a defect.", action: "Add a defect that applies to production" }, [], 1);
 
-    if (sees("qc.iqc.view")) {
+    if (sees("qc.template.view")) {
       const templates = await db.inspectionTemplate.findMany({ where: { status: "ACTIVE", type: { in: ["IQC", "OQC"] } }, distinct: ["type"], select: { type: true } });
       // templateFor(): no template = a lot without checks
       add({ key: "no-inspection-template", page: "inspection-template", title: "Inspections without a template", reason: "Lots are checked in without any check to answer.", action: "Add a template" }, ["IQC", "OQC"].filter((t) => !templates.some((x) => x.type === t)).map((label) => ({ label })));
     }
 
-    if (sees("planning.mrs.view")) {
+    if (sees("planning.reason.view")) {
       const used = await db.reasonCode.findMany({ where: { status: "ACTIVE" }, distinct: ["category"], select: { category: true } });
       const words = (c: string) => c.charAt(0) + c.slice(1).toLowerCase().replace(/_/g, " ");
       add({ key: "reason-empty", page: "reason-code", title: "Reason lists without a reason", reason: "There is nothing to choose where this reason is asked.", action: "Add a reason code" }, REASON_CATEGORIES.filter((c) => !used.some((x) => x.category === c)).map((c) => ({ label: words(c) })));

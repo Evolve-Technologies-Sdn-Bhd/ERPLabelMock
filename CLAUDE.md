@@ -471,6 +471,11 @@ its server tests run in four parts, each with its own MySQL, so they need nothin
   `server/src/modules/access/catalog.ts`. Never check role names. New key →
   catalog + role templates; `db:seed` grants new keys to template roles once.
   Never let an actor grant permissions they lack (`missingForGrant`).
+  **Role setup (2026-12-28, user request):** the editor shows the catalog as it stands: a tab per menu (`module`), a row per page (`area`, its name on screen),
+  tick boxes with a few plain words (`description`), never a key. Every page in the menu has its own View, first in its area; ticking an action ticks it. The **Handheld** tab lists every
+  handheld task again (`handheld: [group, words]`) with the same key: one rule for both screens. New page or handheld task = add it there. A key split off
+  from an older one names it in `from`: `db:seed` gives it to every role that holds the older one. Core masters are `core.<master>.view / .manage` (Product Master is maintained with
+  `bom.material.manage`); a list other forms pick from stays readable for them without the page (`VIEW` in `references.routes.ts`).
 - **Audit:** `recordAudit(tx, req.ctx, …)` inside the same transaction as the
   change. `audit_log` is append-only (DB triggers). Never put passwords,
   tokens or secrets in audit rows or logs (`REDACT_PATHS`).

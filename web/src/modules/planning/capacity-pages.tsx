@@ -47,7 +47,7 @@ interface RateRow {
 
 export function MachineRatesDialog({ machine, onClose }: { machine: Machine; onClose: () => void }) {
   const { can } = useAuth();
-  const manage = can("planning.master.manage");
+  const manage = can("core.machine.manage");
   const toast = useToast();
   const data = useMachineRates(machine.id);
   const uoms = useUoms();
@@ -153,7 +153,7 @@ export function MachineRatesDialog({ machine, onClose }: { machine: Machine; onC
 
 export function ShiftCalendarPage() {
   const { can } = useAuth();
-  const manage = can("planning.master.manage");
+  const manage = can("core.calendar.manage");
   const shifts = useShifts();
   const toast = useToast();
   const [editing, setEditing] = useState<Shift | "new" | null>(null);

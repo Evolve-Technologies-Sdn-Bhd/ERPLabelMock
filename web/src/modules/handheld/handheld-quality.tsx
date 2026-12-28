@@ -2,11 +2,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ClipboardCheck, Minus, PackageCheck, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
-import { Badge, Button, Spinner } from "@/components/ui";
+import { Badge, Button, Dialog, Spinner } from "@/components/ui";
 import { api, qs } from "@/lib/api";
 import { cn, formatQty } from "@/lib/utils";
 import { SUPPLIER_NAMES_LIST, SupplierNameOptions, useMasterHint } from "@/modules/master-data/reference-pickers";
-import { DISPOSITION_LABEL, DISPOSITIONS, useDefects, useInspections, useOqcCandidates, type Disposition, type InspectionDetail, type QcType } from "@/modules/qc/api";
+import { DISPOSITION_LABEL, DISPOSITIONS, useDefects, useInspections, isReleased, useOqcCandidates, type Disposition, type InspectionDetail, type QcType } from "@/modules/qc/api";
 import { attachPhotos, PhotoPicker } from "@/modules/qc/photos";
 import { useAuth } from "@/stores/auth";
 import { useToast } from "@/stores/toast";
@@ -209,6 +209,10 @@ function OfferJobOrder() {
   const [qty, setQty] = useState("");
   const [sample, setSample] = useState("");
   const tx = useTransaction();
+  const { can } = useAuth();
+  const [skipping, setSkipping] = useState(false);
+  const [reason, setReason] = useState("");
+  const skipTx = useTransaction();
   const c = candidates.data?.find((x) => x.id === pick);
   // A scan matching exactly one Job Order picks it.
   const exact = term && candidates.data?.length === 1 ? candidates.data[0]! : null;
@@ -228,6 +232,13 @@ function OfferJobOrder() {
         void qc.invalidateQueries({ queryKey: ["qc"] });
         steps.open({ do: null, code: null, insp: r.id }, true);
       });
+    const skip = () =>
+      skipTx.run("/qc/oqc/skip", { workOrderId: c.id, qty, reason }, (r: { id: string }) => {
+        allowLeave();
+        void qc.invalidateQueries({ queryKey: ["qc"] });
+        steps.open({ do: null, code: null, insp: r.id }, true);
+      });
+    const badQty = !(Number(qty) > 0) || over;
     return (
       <FormScreen title={c.woNo} subtitle={`${c.pjoNo}, ${c.fatherCode}`} onCancel={() => (setPick(null), setTerm(""), tx.clear())} cancelLabel="Change Job Order" dirty>
         <StepBar steps={OQC_STEPS} current={0} />
@@ -245,10 +256,38 @@ function OfferJobOrder() {
         <QtyInput label="Sample size (optional)" value={sample} onChange={setSample} unit={c.uom} />
         <TxError tx={tx} onRetry={save} />
         <Actions>
-          <TxButton tx={tx} size="xl" variant="primary" className="flex-1" disabled={!(Number(qty) > 0) || over} onClick={save}>
+          {can("qc.oqc.skip") && (
+            <Button size="xl" disabled={badQty || tx.busy} onClick={() => (skipTx.clear(), setSkipping(true))}>
+              Skip OQC
+            </Button>
+          )}
+          <TxButton tx={tx} size="xl" variant="primary" className="flex-1" disabled={badQty} onClick={save}>
             Check In to OQC
           </TxButton>
         </Actions>
+        <Dialog
+          open={skipping}
+          onClose={() => setSkipping(false)}
+          title="Skip OQC?"
+          footer={
+            <>
+              <Button size="lg" onClick={() => setSkipping(false)}>
+                Cancel
+              </Button>
+              <TxButton tx={skipTx} size="lg" variant="primary" disabled={!reason.trim()} onClick={skip}>
+                Skip OQC
+              </TxButton>
+            </>
+          }
+        >
+          <div className="space-y-4">
+            <p className="text-base">
+              {formatQty(qty)} {c.uom} of {c.woNo} will be ready for shipping labels without an inspection. It is recorded as skipped, not passed.
+            </p>
+            <TextInput label="Reason" value={reason} onChange={setReason} />
+            <TxError tx={skipTx} onRetry={skip} />
+          </div>
+        </Dialog>
       </FormScreen>
     );
   }
@@ -292,6 +331,7 @@ const statusLine = (i: InspectionDetail) =>
     RETURNED: "Return to supplier",
     REWORK: "Rework, then inspect again",
     IN_INSPECTION: "In inspection",
+    SKIPPED: `${formatQty(i.qty)} ${i.uom} not inspected`,
   })[i.status];
 
 function InspectScreen({ type, i }: { type: QcType; i: InspectionDetail }) {
@@ -415,7 +455,8 @@ function ResultScreen({ type, i }: { type: QcType; i: InspectionDetail }) {
   const [note, setNote] = useState("");
   const tx = useTransaction();
   const mayDecide = i.status === "PENDING_DISPOSITION" && can(`qc.${type.toLowerCase()}.disposition`);
-  const released = i.status === "PASSED" || i.status === "ACCEPTED";
+  const released = isReleased(i.status);
+  const skipped = i.status === "SKIPPED";
   const save = () =>
     tx.run(`/qc/inspections/${i.id}/disposition`, { disposition, note }, async () => {
       await qc.invalidateQueries({ queryKey: ["qc"] });
@@ -424,8 +465,8 @@ function ResultScreen({ type, i }: { type: QcType; i: InspectionDetail }) {
   return (
     <>
       <GuardForm dirty={mayDecide && (!!disposition || !!note)} />
-      <div role="status" className={cn("rounded-box p-5 text-center", i.result === "PASS" ? "bg-success text-success-content" : "bg-error text-error-content")}>
-        <p className="font-display text-4xl font-semibold tracking-tight">{i.result === "PASS" ? "Pass" : "Fail"}</p>
+      <div role="status" className={cn("rounded-box p-5 text-center", skipped ? "bg-warning text-warning-content" : i.result === "PASS" ? "bg-success text-success-content" : "bg-error text-error-content")}>
+        <p className="font-display text-4xl font-semibold tracking-tight">{skipped ? "OQC skipped" : i.result === "PASS" ? "Pass" : "Fail"}</p>
         <p className="mt-1 text-lg">{statusLine(i)}</p>
       </div>
       {i.defects.length > 0 && (
@@ -439,6 +480,7 @@ function ResultScreen({ type, i }: { type: QcType; i: InspectionDetail }) {
           </ul>
         </Panel>
       )}
+      {skipped && i.remarks && <p className="text-base text-muted">Reason: {i.remarks}</p>}
       {type === "OQC" && released && <Alert tone="success">Ready for shipping labels.</Alert>}
       {mayDecide ? (
         <>
@@ -463,7 +505,12 @@ function ResultScreen({ type, i }: { type: QcType; i: InspectionDetail }) {
         <>
           {i.status === "PENDING_DISPOSITION" && <Alert tone="warning">The lot is on hold. A QC supervisor decides what happens with it.</Alert>}
           <Actions>
-            <Button size="xl" variant="primary" className="flex-1" onClick={() => navigate(`/hh/qc/${type.toLowerCase()}`, { replace: true })}>
+            {skipped && can("qc.label.generate") && Number(i.releasedQty) > Number(i.labelledQty) && (
+              <Button size="xl" variant="primary" className="flex-1" onClick={() => navigate(`/qc/shipping-label?lot=${i.id}`)}>
+                Make labels
+              </Button>
+            )}
+            <Button size="xl" variant={skipped ? undefined : "primary"} className="flex-1" onClick={() => navigate(`/hh/qc/${type.toLowerCase()}`, { replace: true })}>
               Done
             </Button>
           </Actions>

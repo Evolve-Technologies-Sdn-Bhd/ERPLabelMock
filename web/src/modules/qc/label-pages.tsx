@@ -46,7 +46,7 @@ export function ShippingLabelPage() {
     <>
       <PageHeader
         title="Shipping Label"
-        description="Carton labels for lots that passed OQC, to keep in stock or deliver directly. Reprinting needs a reason."
+        description="Carton labels for lots that passed or skipped OQC, to keep in stock or deliver directly. Reprinting needs a reason."
         crumbs={[{ label: "QC" }, { label: "Shipping Label" }]}
       />
       {tab ? (
@@ -69,7 +69,7 @@ export function ShippingLabelPage() {
 function NoReadyLots() {
   const { can } = useAuth();
   const s = useLabelSummary().data;
-  if (!s?.held) return <p className="px-4 py-12 text-center text-sm text-muted">No released OQC lots waiting for labels. Lots appear here once they pass OQC or a supervisor accepts them.</p>;
+  if (!s?.held) return <p className="px-4 py-12 text-center text-sm text-muted">No released OQC lots waiting for labels. Lots appear here once they pass or skip OQC, or a supervisor accepts them.</p>;
   return (
     <div className="mx-auto max-w-xl px-4 py-8 text-sm">
       <p className="font-medium">Every released lot has its labels.</p>

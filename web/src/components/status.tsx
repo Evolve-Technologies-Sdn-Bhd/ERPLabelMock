@@ -106,6 +106,7 @@ const MAPS = {
     REJECTED: ["Rejected", "danger"],
     REWORK: ["Sent to rework", "warning"],
     RETURNED: ["Returned to supplier", "neutral"],
+    SKIPPED: ["OQC skipped", "warning"],
   },
   ncr: {
     OPEN: ["Open", "danger"],

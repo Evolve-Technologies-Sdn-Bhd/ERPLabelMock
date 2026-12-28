@@ -29,6 +29,7 @@ import {
   type InspectionDetail,
   type InspectionRow,
   type QcType,
+  isReleased,
 } from "./api";
 import { NcrDialog } from "./ncr-pages";
 
@@ -352,7 +353,7 @@ function InspectionDetailPage({ type }: { type: QcType }) {
                 Reinspect after rework
               </Button>
             )}
-            {type === "OQC" && (i.status === "PASSED" || i.status === "ACCEPTED") && can("qc.label.generate") && Number(i.releasedQty) > Number(i.labelledQty) && (
+            {type === "OQC" && isReleased(i.status) && can("qc.label.generate") && Number(i.releasedQty) > Number(i.labelledQty) && (
               <Link to={`/qc/shipping-label?lot=${i.id}`}>
                 <Button variant="primary">Shipping labels</Button>
               </Link>
@@ -406,14 +407,14 @@ function InspectionDetailPage({ type }: { type: QcType }) {
             )}
             <Info label="Quantity">
               {formatQty(i.qty)} {i.uom}
-              {i.sampleSize ? ` · sample ${i.sampleSize}` : " · 100 %"}
+              {i.status === "SKIPPED" ? " · not inspected" : i.sampleSize ? ` · sample ${i.sampleSize}` : " · 100 %"}
             </Info>
             {i.goodQty !== null && (
               <Info label="Good / reject">
                 {formatQty(i.goodQty)} / {formatQty(i.rejectQty)} {i.uom}
               </Info>
             )}
-            <Info label="Checked in">
+            <Info label={i.status === "SKIPPED" ? "Skipped" : "Checked in"}>
               {formatDateTime(i.checkedInAt)} · {i.checkedInBy}
             </Info>
             {i.checkedOutAt && (
@@ -427,8 +428,8 @@ function InspectionDetailPage({ type }: { type: QcType }) {
                 <p className="text-xs text-muted">{i.dispositionNote}</p>
               </Info>
             )}
-            {i.remarks && <Info label="Remarks">{i.remarks}</Info>}
-            {type === "OQC" && (i.status === "PASSED" || i.status === "ACCEPTED") && (
+            {i.remarks && <Info label={i.status === "SKIPPED" ? "Reason" : "Remarks"}>{i.remarks}</Info>}
+            {type === "OQC" && isReleased(i.status) && (
               <Info label="Labelled">
                 {formatQty(i.labelledQty)} of {formatQty(i.releasedQty)} {i.uom}
               </Info>
@@ -473,6 +474,8 @@ function ResultsCard({ i }: { i: InspectionDetail }) {
     <Card title="Checks and defects">
       {i.status === "IN_INSPECTION" ? (
         <p className="py-4 text-sm text-muted">In inspection. An inspector records the results at Check Out.</p>
+      ) : i.status === "SKIPPED" ? (
+        <p className="py-4 text-sm text-muted">OQC was skipped. Nothing was inspected.</p>
       ) : (
         <>
           {i.checks.length === 0 ? (

@@ -345,6 +345,7 @@ const LOT_STATE: Record<QcStatus, string> = {
   RETURNED: "was returned to the supplier",
   PASSED: "passed IQC",
   ACCEPTED: "was accepted at IQC",
+  SKIPPED: "was not inspected",
 };
 
 /**

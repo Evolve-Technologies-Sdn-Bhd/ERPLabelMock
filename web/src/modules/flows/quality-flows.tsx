@@ -9,7 +9,7 @@ import type { SystemFlow } from "@/config/user-flows";
 import { api } from "@/lib/api";
 import { useAuth } from "@/stores/auth";
 import { useToast } from "@/stores/toast";
-import { useReadyLots, type InspectionDetail, type ReadyLot } from "@/modules/qc/api";
+import { isReleased, useReadyLots, type InspectionDetail, type ReadyLot } from "@/modules/qc/api";
 import { CheckOutCard, DispositionDialog, OqcCheckInDialog } from "@/modules/qc/inspection-pages";
 import { GenerateDialog, PrintDialog } from "@/modules/qc/label-pages";
 import { FlowEnd, FlowNext, FlowShell, InlineStep, Picked, StepNav, StepResult, useFlowParams } from "./shell";
@@ -95,7 +95,7 @@ export function OqcFlow({ flow }: { flow: SystemFlow }) {
   const ready = useReadyLots(!!inspId);
   const ids = p.get("labels") ? p.get("labels").split(",") : [];
   const i = inspId ? insp.data : undefined;
-  const released = i && (i.status === "PASSED" || i.status === "ACCEPTED");
+  const released = i && isReleased(i.status);
   const derived = !i ? "check-in" : i.status === "IN_INSPECTION" ? "results" : i.status === "PENDING_DISPOSITION" ? "disposition" : released ? (ids.length ? "print" : "labels") : "disposition";
   const step = !inspId ? "check-in" : derived;
   const lot = ready.data?.find((l) => l.id === inspId) ?? null;
@@ -106,7 +106,7 @@ export function OqcFlow({ flow }: { flow: SystemFlow }) {
   const another = () => (setPrinted(false), p.set({ insp: null, labels: null }));
   const labelled = step === "labels" && ready.isSuccess && !ready.isFetching && !lot;
   return (
-    <FlowShell flow={flow} current={step} finished={labelled || (step === "print" && printed)} skipped={i?.status === "PASSED" ? ["disposition"] : []} onSelect={(s) => s === "check-in" && another()} locked={(s) => s !== "check-in"}>
+    <FlowShell flow={flow} current={step} finished={labelled || (step === "print" && printed)} skipped={i?.status === "PASSED" ? ["disposition"] : i?.status === "SKIPPED" ? ["results", "disposition"] : []} onSelect={(s) => s === "check-in" && another()} locked={(s) => s !== "check-in"}>
       {step === "check-in" && (
         <InlineStep>
           <OqcCheckInDialog onClose={() => navigate("/flows")} onCreated={(id) => p.set({ insp: id, labels: null })} />

@@ -22,7 +22,7 @@ import { codeContains, BOM_CODE, partCodeOf } from "../bom/art-no";
 
 /**
  * IQC / OQC Check In / Check Out and Shipping Labels (mounted at /qc).
- * Labels come only from OQC lots that passed or were accepted, up to the
+ * Labels come only from OQC lots that passed, were accepted or skipped OQC, up to the
  * released quantity; printed values are frozen per label. A reprint needs
  * qc.label.reprint and a reason; voiding needs a reason.
  */
@@ -219,6 +219,13 @@ export function qcRoutes(deps: Deps) {
     res.status(201).json(ok({ id: insp.id, inspNo: insp.inspNo }));
   });
 
+  /** Skip OQC: the quantity goes straight to shipping labels, recorded as not inspected. */
+  r.post("/oqc/skip", requirePermission("qc.oqc.skip"), async (req, res) => {
+    const input = body(req, z.object({ workOrderId: z.uuid({ message: "Choose the Job Order" }), qty, reason: z.string().trim().min(1, "Enter why OQC is skipped").max(500), clientTxnId: optionalTxnId }));
+    const insp = await idempotentIf(db, actor(req), input.clientTxnId, "OQC_SKIP", (tx) => svc.skipOqc(tx, actor(req), input, deps.now()).then(({ id, inspNo }) => ({ id, inspNo })));
+    res.status(201).json(ok({ id: insp.id, inspNo: insp.inspNo }));
+  });
+
   r.post("/inspections/:id/check-out", requireAnyPermission("qc.iqc.inspect", "qc.oqc.inspect"), async (req, res) => {
     const { id } = params(req, idParam);
     const input = body(
@@ -295,7 +302,7 @@ export function qcRoutes(deps: Deps) {
 
   /** Released OQC lots with quantity left to label (id, labelled, remaining). Every released lot is checked, however old. */
   async function lotsToLabel() {
-    const released: Prisma.QcInspectionWhereInput = { type: "OQC", status: { in: ["PASSED", "ACCEPTED"] } };
+    const released: Prisma.QcInspectionWhereInput = { type: "OQC", status: { in: svc.LABEL_READY } };
     const [lots, sums] = await Promise.all([
       db.qcInspection.findMany({ where: released, select: { id: true, status: true, qty: true, goodQty: true } }),
       db.shippingLabel.groupBy({ by: ["inspectionId"], where: { status: "ACTIVE", inspection: released }, _sum: { qty: true } }),
@@ -325,9 +332,11 @@ export function qcRoutes(deps: Deps) {
     const left = new Map((await lotsToLabel()).map((x) => [x.id, x]));
     const lots = await db.qcInspection.findMany({
       where: { id: { in: [...left.keys()] } },
-      orderBy: { checkedOutAt: "desc" },
       include: { workOrder: { select: { woNo: true, pjo: { select: { pjoNo: true, salesOrderRef: true, bom: { select: BOM_CODE }, masterCardRevision: { select: { spec: true } } } } } } },
     });
+    // Newest release first; a skipped lot has no Check Out.
+    const releasedAt = (i: (typeof lots)[number]) => (i.checkedOutAt ?? i.checkedInAt).getTime();
+    lots.sort((a, b) => releasedAt(b) - releasedAt(a));
     res.json(
       ok(
         lots.map((i) => {
@@ -364,7 +373,7 @@ export function qcRoutes(deps: Deps) {
         },
       });
       if (!insp || insp.type !== "OQC") throw errors.validation([{ path: "inspectionId", message: "Choose an OQC lot" }]);
-      if (insp.status !== "PASSED" && insp.status !== "ACCEPTED") throw errors.rule("NOT_RELEASED", `${insp.inspNo} isn't released by QC.`);
+      if (!svc.LABEL_READY.includes(insp.status)) throw errors.rule("NOT_RELEASED", `${insp.inspNo} isn't released by QC.`);
       const template = await tx.labelTemplate.findUnique({ where: { id: input.templateId } });
       if (!template || template.status !== "ACTIVE" || template.type !== "SHIPPING") throw errors.validation([{ path: "templateId", message: "Choose an active shipping label template" }]);
       const labelled = insp.labels.reduce((s, l) => s.plus(D(l.qty)), D(0));
@@ -397,7 +406,8 @@ export function qcRoutes(deps: Deps) {
         woNo: wo.woNo,
         lotNo: insp.inspNo,
         packedDate: now.toISOString().slice(0, 10),
-        inspector: user.fullName,
+        // Nobody inspected a skipped lot: no name on the label.
+        inspector: insp.status === "SKIPPED" ? null : user.fullName,
       };
       const made: { id: string; labelNo: string; qty: Prisma.Decimal; uom: string }[] = [];
       for (let c = 1; c <= cartons; c++) {

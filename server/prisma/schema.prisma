@@ -1932,6 +1932,8 @@ enum QcStatus {
   REJECTED
   REWORK
   RETURNED
+  /// OQC only: released without an inspection (reason in remarks). Never a pass.
+  SKIPPED
 }
 
 enum QcResult {

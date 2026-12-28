@@ -160,16 +160,24 @@ async function loadDocument(type: Exclude<DocType, "PJO">, id: string): Promise<
         docDate: formatDate(m.createdAt),
         barcode: m.mrsNo,
         blocks: {
-          details: fields([
-            ["MRS No.", m.mrsNo],
-            ["Status", statusLabel("mrs", m.status)],
-            ["Job Order", `${m.workOrder.woNo} (${n(m.workOrder.quantity, m.workOrder.uom)})`],
-            ["Production Job Order", m.pjo.pjoNo],
-            ["Part Code", m.pjo.fatherCode],
-            ["Label description", m.pjo.labelDescription],
-            ["Raised", `${formatDateTime(m.createdAt)}${m.createdBy ? ` by ${m.createdBy}` : ""}`],
-            ["Route", m.workOrder.processes.map((p) => p.name).join(" → ") || "—"],
-          ]),
+          details: {
+            kind: "lines",
+            left: [
+              { label: "Job Order", value: m.workOrder.woNo, bold: true },
+              // The same number unless the order is split over several Job Orders.
+              ...(m.pjo.pjoNo === m.workOrder.woNo ? [] : [{ label: "Production Job Order", value: m.pjo.pjoNo }]),
+              { label: "Part Code", value: m.pjo.fatherCode },
+              { label: "Label description", value: m.pjo.labelDescription },
+              { label: "Job Order quantity", value: n(m.workOrder.quantity, m.workOrder.uom) },
+              { label: "Route", value: m.workOrder.processes.map((p) => p.name).join(" → ") },
+            ],
+            right: [
+              { label: "MRS No.", value: m.mrsNo, bold: true },
+              { label: "Date", value: formatDateTime(m.createdAt) },
+              { label: "Raised by", value: m.createdBy ?? "" },
+              { label: "Status", value: statusLabel("mrs", m.status) },
+            ],
+          },
           lines: {
             kind: "table",
             rows: m.lines.map((l) => ({
@@ -347,7 +355,7 @@ export function sampleDocument(type: DocType): DocData {
     case "JOB_ORDER":
       return { ...base, docNo: "WO-SAMPLE", blocks: { job: f(["Job Order", "Status", "Quantity", "Planned date", "Production Job Order"]), product: f(["Part Code", "Label description", "Artwork"]), artwork: img, route: { kind: "table", rows: ["Printing", "Lamination", "Die cutting", "Slitting", "Packing"].map((p, i) => ({ seq: String(i + 1), process: p, machine: `M-0${i + 1}`, target: "10,000", good: "", reject: "", status: "Pending", operator: "", date: "" })) }, remarks } };
     case "MRS":
-      return { ...base, docNo: "MRS-SAMPLE", blocks: { details: f(["MRS No.", "Status", "Job Order", "Production Job Order", "Part Code"]), lines: { kind: "table", rows: rows(5, (i) => ({ lineNo: String(i + 1), materialCode: `MAT-${100 + i}`, description: "Sample material", uom: "M2", requested: "120", issued: "100", additional: "", returned: "", rejected: "", remaining: "20", lot: "" })) }, movements: { kind: "table", rows: rows(3, (i) => ({ txnNo: `TX-${i + 1}`, type: "Issue", material: `MAT-${100 + i}`, qty: "50 M2", lot: `LOT-${i + 1}`, by: "Store", at: base.docDate })) }, remarks } };
+      return { ...base, docNo: "MRS-SAMPLE", blocks: { details: { kind: "lines", left: ["Job Order", "Part Code", "Label description", "Job Order quantity", "Route"].map((label, i) => ({ label, value: `Sample ${i + 1}`, bold: !i })), right: ["MRS No.", "Date", "Raised by", "Status"].map((label, i) => ({ label, value: `Sample ${i + 6}`, bold: !i })) }, lines: { kind: "table", rows: rows(5, (i) => ({ lineNo: String(i + 1), materialCode: `MAT-${100 + i}`, description: "Sample material", uom: "M2", requested: "120", issued: "100", additional: "", returned: "", rejected: "", remaining: "20", lot: "" })) }, movements: { kind: "table", rows: rows(3, (i) => ({ txnNo: `TX-${i + 1}`, type: "Issue", material: `MAT-${100 + i}`, qty: "50 M2", lot: `LOT-${i + 1}`, by: "Store", at: base.docDate })) }, remarks } };
     case "MASTER_CARD":
       return {
         ...base,

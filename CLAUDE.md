@@ -540,7 +540,7 @@ its server tests run in four parts, each with its own MySQL, so they need nothin
 - **Material before Check In (2026-12-24, user decision):** the first Check In of a Job Order is refused (`ISSUE_MATERIAL_FIRST`, `issueFirstBlocker()` in
   `session.service.ts`) until every material on its MRS has something issued; a part of the quantity is enough, the rest is a warning. Not for a sample, a started
   job or a split order without an MRS; it never takes the job off the machine's list or the schedule. The material is scanned on the handheld Job Order screen and in the
-  production journey (`handheld/job-material.tsx`: EPC, lot or Material Code), saved by the normal issue route. Operators, supervisors and the store have `shopfloor.material.issue`;
+  production journey (`handheld/job-material.tsx`: EPC, booked lot, or Material Code then the lot), saved by the normal issue route. Operators, supervisors and the store have `shopfloor.material.issue`;
   making or cancelling an MRS stays `planning.mrs.issue`.
 - **Same rules for desktop and handheld:** one backend service per action;
   handheld screens are separate mobile-first UI over the same API.
@@ -551,6 +551,12 @@ its server tests run in four parts, each with its own MySQL, so they need nothin
   (`dirty`). Every write goes through `useTransaction()` (`clientTxnId`, server `idempotent()` / `idempotentIf()`): the same id with other figures is refused
   (`SAVED_EARLIER`), never answered with the old result. A session that runs out keeps the form behind the sign-in. Show an error screen only when there is no data (`!q.data`):
   a lost refresh must not close a form. Requests give up after 20 s here only. The forms in `forms.tsx` also run in the web user journeys (`InHandheld` = false: no fixed bars, no sound).
+  **Scan, never select (2026-12-28, user decision "scan + backup"):** on the handheld a Job Order, machine, material unit, ink batch, roll and the new machine of a
+  change are scanned; their lists are `RowInfo` (only tell what to look for), never buttons. Start of a job: Job Order (`/hh/job/:woNo`) → machine → material → Check In;
+  the machine is never taken from the plan or the pinned handheld, and a machine screen opens only on its own label (`scannedMachine`, `MachineGate`; forgotten on the start screen).
+  Material: EPC, or Material Code then the lot (`UnitScan`, `GET …/handheld/lines/:id/unit/:code` refuses the barcode of anything else). Backup in `ScanBox`: "Can't scan" = the whole
+  code typed with a reason, "The unit has no label" = a reason; both are kept in the audit trail (`CODE_TYPED`, `POST …/handheld/typed`) before going on. Reasons, defects, quantities and
+  results stay chosen. Still tapped: lots waiting at IQC / OQC, and the material search when a lot is received (nothing of ours is on it yet). The web journeys (`InHandheld` = false) still choose.
   New notification = say its handheld screen in `links.ts`. Not built (needs the user's decision): badge / PIN sign-in, saving on the device while offline.
 - **Frontend:** call the API only through `api` (`web/src/lib/api.ts`, adds
   CSRF + device id). Auth state only in `useAuth()` (memory, not persisted).

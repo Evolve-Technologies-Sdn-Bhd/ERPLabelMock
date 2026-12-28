@@ -570,3 +570,20 @@ describe("shift handover on the floor (end-user review 2026-12-17)", () => {
     await w.op.post("/shopfloor/handovers", { day: "2026-12-17", shiftId: randomUUID(), notes: "x" }).expect(403);
   });
 });
+
+describe("scan first, typing as the recorded backup (2026-12-28)", () => {
+  const typed = (api: Api, body: object) => api.post("/shopfloor/handheld/typed", { field: "Scan the machine", code: "fx-01", reason: "Label torn", clientTxnId: txn(), ...body });
+
+  it("records a typed code with its reason, once per transaction, and refuses one without a reason", async () => {
+    const id = txn();
+    await typed(w.op, { clientTxnId: id }).expect(201);
+    await typed(w.op, { clientTxnId: id }).expect(200);
+    const rows = await t.db.auditLog.findMany({ where: { action: "CODE_TYPED" } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ module: "shopfloor", recordRef: "FX-01", remarks: "Label torn", next: { field: "Scan the machine", code: "FX-01" } });
+    expect(rows[0]!.userId).toBe((await t.db.user.findUniqueOrThrow({ where: { username: "op1" } })).id);
+    await typed(w.op, { reason: "  " }).expect(422);
+    await t.createUser("plain2");
+    await typed(await t.login("plain2"), {}).expect(403);
+  });
+});

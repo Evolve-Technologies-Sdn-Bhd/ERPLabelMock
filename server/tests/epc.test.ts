@@ -192,3 +192,18 @@ describe("Material of a Job Order on the floor", () => {
     expect(await tag(u!.epcNo)).toMatchObject({ remaining: "0", status: "ISSUED" });
   });
 });
+
+describe("the unit scanned on the handheld (2026-12-28)", () => {
+  it("tells an EPC or a lot, and refuses the barcode of anything else", async () => {
+    const line = await t.db.mrsLine.findFirstOrThrow({ where: { materialId: face } });
+    const unit = (code: string, api = op) => api.get(`/shopfloor/handheld/lines/${line.id}/unit/${encodeURIComponent(code)}`);
+    await store.post("/epc", { materialId: face, qty: "100", count: 1, lotRef: "L-1", clientTxnId: txn() }).expect(201);
+    expect((await unit("pp-80-000001").expect(200)).body.data).toEqual({ kind: "epc", code: "PP-80-000001" });
+    expect((await unit("LOT-7").expect(200)).body.data).toEqual({ kind: "lot", code: "LOT-7" });
+    // The Material Code says what it is, not which unit.
+    for (const code of ["PP-80", "INK-C", wo.woNo, (await t.db.materialRequisition.findUniqueOrThrow({ where: { id: line.mrsId } })).mrsNo]) expect((await unit(code).expect(422)).body.code).toBe("NOT_A_UNIT");
+    // A lot received as another material.
+    await admin.post("/qc/iqc", { materialId: ink, lotRef: "INK-LOT", qty: 5, uom: "KG", clientTxnId: txn() }).expect(201);
+    expect(JSON.stringify((await unit("INK-LOT").expect(422)).body)).toContain("received as INK-C");
+  });
+});

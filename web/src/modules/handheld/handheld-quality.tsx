@@ -12,8 +12,9 @@ import { useAuth } from "@/stores/auth";
 import { useToast } from "@/stores/toast";
 import { ScreenTitle, useListPath } from "./handheld-home";
 import { ScanBox } from "./scan-box";
+import { sameCode } from "./scanned";
 import { TxButton, TxError, useTransaction } from "./transaction";
-import { Actions, Alert, allowLeave, Big, CheckCard, ErrorPanel, FormScreen, GuardForm, Loading, NumberInput, Panel, PassTiles, QtyInput, RowButton, Section, StepBar, TextInput, Tile } from "./ui";
+import { Actions, Alert, allowLeave, Big, CheckCard, ErrorPanel, FormScreen, GuardForm, Loading, NumberInput, Panel, PassTiles, QtyInput, RowButton, RowInfo, Section, StepBar, TextInput, Tile } from "./ui";
 import { useSteps } from "./use-params";
 
 /**
@@ -151,7 +152,7 @@ function PartFinder({ onPick, onBack }: { onPick: (p: PartOption) => void; onBac
   return (
     <FormScreen title="Which material arrived?" onCancel={onBack}>
       <StepBar steps={IQC_STEPS} current={0} />
-      <ScanBox label="Scan the Material Code" placeholder="e.g. PP-WHT-80" onScan={(c) => (c === term ? void list.refetch() : setTerm(c))} busy={list.isFetching} />
+      <ScanBox search label="Scan the Material Code" placeholder="e.g. PP-WHT-80" onScan={(c) => (c === term ? void list.refetch() : setTerm(c))} busy={list.isFetching} />
       {list.error && !list.data && <Alert tone="danger">{(list.error as Error).message}</Alert>}
       {list.data && !list.data.length && <Alert tone="danger">No active material matches “{term}”.</Alert>}
       {!!list.data?.length && !exact && (
@@ -214,8 +215,8 @@ function OfferJobOrder() {
   const [reason, setReason] = useState("");
   const skipTx = useTransaction();
   const c = candidates.data?.find((x) => x.id === pick);
-  // A scan matching exactly one Job Order picks it.
-  const exact = term && candidates.data?.length === 1 ? candidates.data[0]! : null;
+  // Whole numbers only, never a part of one.
+  const exact = (term && candidates.data?.find((x) => sameCode(x.woNo, term))) || null;
   const exactId = exact?.id;
   useEffect(() => {
     if (!exact) return;
@@ -295,14 +296,15 @@ function OfferJobOrder() {
     <FormScreen title="Which Job Order is finished?" onCancel={() => steps.back("do", "code")}>
       <StepBar steps={OQC_STEPS} current={0} />
       <ScanBox label="Scan the Job Order" placeholder="e.g. JO-2026-00001" onScan={setTerm} />
-      <Section title={term ? `Matches for “${term}”` : "Finished, not yet offered"}>
+      {term && candidates.data && !exact && <Alert tone="danger">{term} has no finished labels to offer.</Alert>}
+      <Section title="Finished, not yet offered">
         {candidates.data ? (
           candidates.data.length ? (
             candidates.data.map((x) => (
-              <RowButton key={x.id} onClick={() => (setPick(x.id), setQty(x.availableQty))} title={x.woNo} sub={`${x.fatherCode}, ${formatQty(x.availableQty)} ${x.uom} available`} />
+              <RowInfo key={x.id} title={x.woNo} sub={`${x.fatherCode}, ${formatQty(x.availableQty)} ${x.uom} available`} />
             ))
           ) : (
-            <Alert tone="info">No Job Order with finished labels to offer{term ? " matches" : ""}.</Alert>
+            <Alert tone="info">No Job Order with finished labels to offer.</Alert>
           )
         ) : candidates.error ? (
           <Alert tone="danger">{(candidates.error as Error).message}</Alert>

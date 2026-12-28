@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertOctagon, ArrowLeftRight, ClipboardCheck, ClipboardList, Disc3, Droplet, Factory, Gauge, MoreHorizontal, Pause, Play, Square, Wrench, type LucideIcon } from "lucide-react";
-import { useState } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router";
+import { useEffect, useState } from "react";
+import { Navigate, useNavigate, useParams, useSearchParams } from "react-router";
 import { StatusBadge } from "@/components/status";
 import { Badge, Button, Dialog, Spinner } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -14,17 +14,21 @@ import { ReasonCodeSelect } from "@/modules/planning/reason-select";
 import { rejectNotice } from "@/modules/shopfloor/reject";
 import { useShopfloorReference } from "@/modules/shopfloor/waste";
 import { BreakdownForm, CheckOutForm, MachineTiles, OutputForm, RunHere, StopForm, StopNotice, type AltMachine } from "./forms";
-import { IssueJobMaterial, JobMaterialList, type JobMaterialLine } from "./job-material";
+import { IssueJobMaterial, JobMaterialList, lineOfUnit, type JobMaterialLine } from "./job-material";
+import { signal } from "./feedback";
 import { InkIssueForm, InspectForm, JobTools, RollsForm } from "./handheld-floor";
 import { ScreenTitle } from "./handheld-home";
 import { ScanBox } from "./scan-box";
+import { sameCode, scannedMachine } from "./scanned";
 import { SetupForm } from "./setup-form";
 import { TxButton, TxError, useTransaction } from "./transaction";
 import type { Blocker, Dashboard } from "./types";
-import { Actions, Alert, allowLeave, Big, ErrorPanel, FormScreen, Loading, Panel, Progress, ResultPanel, RowButton, Section, TextInput, type Notice } from "./ui";
+import { Actions, Alert, allowLeave, Big, ErrorPanel, FormScreen, Loading, Panel, Progress, ResultPanel, RowButton, RowInfo, Section, StepBar, TextInput, type Notice } from "./ui";
+import { UnitScan } from "./unit-scan";
 import { useSteps } from "./use-params";
 
 /** Machine and Job Order screens of the handheld. */
+export const START_STEPS = ["Job Order", "Machine", "Material", "Check In"];
 
 /** Cut queue: stop this job, start the urgent one, continue the stopped one. */
 export function CutQueueNotice({ d, onStop, onStart }: { d: Dashboard; onStop?: () => void; onStart?: (woNo: string, workOrderId: string) => void }) {
@@ -79,9 +83,33 @@ export function CutQueueNotice({ d, onStop, onStart }: { d: Dashboard; onStop?: 
 
 const BLOCKED = ["BREAKDOWN", "MAINTENANCE", "OFFLINE"];
 
+/** A machine opens only on its own label: from a list, a notification or a pinned handheld, scan it first. */
+function MachineGate({ machine, onOpen }: { machine: Dashboard["machine"]; onOpen: () => void }) {
+  const navigate = useNavigate();
+  const [wrong, setWrong] = useState<string | null>(null);
+  const scan = (code: string) => {
+    const ok = sameCode(code, machine.code);
+    signal(ok);
+    if (ok) onOpen();
+    else setWrong(code.toUpperCase());
+  };
+  return (
+    <div className="mx-auto w-full max-w-xl space-y-4">
+      <ScreenTitle icon={Factory} title={machine.code} sub={machine.name} onBack={() => navigate("/hh?home=1")} aside={<StatusBadge kind="machine" value={machine.status} />} />
+      <ScanBox label={`Scan ${machine.code} to open it`} placeholder="Machine code" onScan={scan} />
+      {wrong && (
+        <Alert tone="danger">
+          You scanned {wrong}, this is {machine.code}. For another machine, go back to the start screen and scan it there.
+        </Alert>
+      )}
+    </div>
+  );
+}
+
 export function HandheldMachine() {
   const { machineId = "" } = useParams();
-  const { can } = useAuth();
+  const { can, session } = useAuth();
+  const [, setOpened] = useState("");
   const navigate = useNavigate();
   const qc = useQueryClient();
   const dash = useQuery({ queryKey: ["hh", "dash", machineId], queryFn: () => api.get<Dashboard>(`/shopfloor/machines/${machineId}/dashboard`), refetchInterval: 15_000 });
@@ -96,6 +124,7 @@ export function HandheldMachine() {
   const d = dash.data;
   const m = d.machine;
   const cur = d.current;
+  if (!scannedMachine.is(session!.user.id, m.id)) return <MachineGate key={m.id} machine={m} onOpen={() => (scannedMachine.set(session!.user.id, m.id), setOpened(m.id))} />;
 
   if (result) return <ResultPanel {...result} onDone={() => (setResult(null), void refresh())} />;
 
@@ -146,7 +175,7 @@ export function HandheldMachine() {
           {d.openBreakdown.breakdownNo}: {d.openBreakdown.reason.replace(/_/g, " ").toLowerCase()}, {d.openBreakdown.status === "UNDER_MAINTENANCE" ? "under maintenance" : "waiting for maintenance"}. No production until a supervisor releases the machine.
         </Alert>
       )}
-      <CutQueueNotice d={d} onStop={canWork ? () => open("checkout") : undefined} onStart={startWo} />
+      <CutQueueNotice d={d} onStop={canWork ? () => open("checkout") : undefined} />
       {!cur && d.blockers.filter((b) => b.code !== "MACHINE_BLOCKED").map((b) => <Alert key={b.code} tone="danger">{b.message}</Alert>)}
       {cur?.stop && <StopNotice session={cur} canWork={canWork} onDone={() => void refresh()} />}
 
@@ -170,7 +199,7 @@ export function HandheldMachine() {
           d.blockers.length === 0 && (
             <Section title="Start a job">
               <ScanBox label="Scan the Job Order" placeholder="e.g. JO-2026-00001" onScan={startWo} />
-              <EligibleList machineId={m.id} onPick={startWo} />
+              <EligibleList machineId={m.id} />
             </Section>
           )
         )}
@@ -201,6 +230,7 @@ export function HandheldMachine() {
           )}
           {d.pausedWork.length > 0 && (
             <Section title="Paused work on this machine">
+              {!cur && d.pausedWork.some((p) => !p.cutQueueBy && p.woStatus !== "ON_HOLD") && !BLOCKED.includes(m.status) && <p className="text-sm text-muted">Scan its Job Order to go on with it.</p>}
               {d.pausedWork.map((p) => (
                 <Panel key={p.woProcessId} className="gap-2 p-3">
                   <div>
@@ -210,20 +240,13 @@ export function HandheldMachine() {
                     </p>
                     {p.cutQueueBy && <p className="text-sm text-danger">Paused: cut queue by {p.cutQueueBy}</p>}
                   </div>
-                  <div className="flex flex-wrap gap-2">
-                    {!cur && !p.cutQueueBy && !BLOCKED.includes(m.status) && p.woStatus !== "ON_HOLD" && (
-                      <Button size="lg" variant="primary" className="flex-1" icon={<Play className="size-5" />} onClick={() => startWo(p.woNo)}>
-                        Resume
-                      </Button>
-                    )}
-                    {can("shopfloor.machine.change") && (
-                      <Button size="lg" className="flex-1" icon={<ArrowLeftRight className="size-5" />} onClick={() => navigate(`/hh/m/${m.id}/change/${p.woProcessId}?wo=${encodeURIComponent(p.woNo)}`)}>
-                        Change machine
-                      </Button>
-                    )}
-                  </div>
                 </Panel>
               ))}
+              {can("shopfloor.machine.change") && (
+                <Button size="lg" className="w-full" icon={<ArrowLeftRight className="size-5" />} onClick={() => navigate("/hh/changes?do=pick")}>
+                  Change machine
+                </Button>
+              )}
             </Section>
           )}
           <p className="text-sm text-muted">
@@ -262,7 +285,8 @@ export function HandheldMachine() {
   );
 }
 
-export function EligibleList({ machineId, onPick }: { machineId: string; onPick: (woNo: string, workOrderId: string) => void }) {
+/** What can start on a machine. Chosen here in the web journeys; on the handheld it only tells what to scan. */
+export function EligibleList({ machineId, onPick }: { machineId: string; onPick?: (woNo: string, workOrderId: string) => void }) {
   const list = useQuery({
     queryKey: ["hh", "eligible", machineId],
     queryFn: () =>
@@ -275,14 +299,15 @@ export function EligibleList({ machineId, onPick }: { machineId: string; onPick:
   if (!list.data.length) return <Alert tone="info">No released Job Order can start on this machine now. Scan one to see what it waits for.</Alert>;
   const firstPlanned = list.data.find((w) => w.plan);
   const rows = all ? list.data : list.data.slice(0, 3);
+  const Row = onPick ? RowButton : RowInfo;
   return (
     <div className="space-y-2">
-      <p className="text-sm text-muted">{firstPlanned ? "Or choose one, in the order of the production schedule:" : "Or choose one:"}</p>
+      <p className="text-sm text-muted">{onPick ? (firstPlanned ? "Or choose one, in the order of the production schedule:" : "Or choose one:") : firstPlanned ? "Can start here, in the order of the production schedule:" : "Can start here:"}</p>
       {rows.map((w) => (
-        <RowButton
+        <Row
           key={w.id}
           highlight={w === firstPlanned}
-          onClick={() => onPick(w.woNo, w.id)}
+          {...(onPick ? { onClick: () => onPick(w.woNo, w.id) } : {})}
           title={
             <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
               {w.woNo}
@@ -318,7 +343,7 @@ export function EligibleList({ machineId, onPick }: { machineId: string; onPick:
 // ---------------------------------------------------------------------------
 
 export function HandheldWorkOrder() {
-  const { can } = useAuth();
+  const { can, session } = useAuth();
   const { machineId = "", woNo = "" } = useParams();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -327,33 +352,56 @@ export function HandheldWorkOrder() {
     queryFn: () => api.get<WoView & { material: JobMaterialLine[]; eligibility: { canStart: boolean; issueFirst: boolean; woProcessId: string | null; process: string | null; blockers: Blocker[]; warnings?: Blocker[]; change: { woProcessId: string; process: string } | null } }>(`/shopfloor/work-orders/by-number/${encodeURIComponent(woNo)}?machineId=${machineId}`),
     retry: false,
   });
+  const machine = useQuery({ queryKey: ["hh", "dash", machineId], queryFn: () => api.get<Dashboard>(`/shopfloor/machines/${machineId}/dashboard`) });
   const tx = useTransaction();
   const [result, setResult] = useState<{ title: string; lines: string[]; notice?: Notice } | null>(null);
   const [early, setEarly] = useState(false);
   const steps = useSteps();
   const [issued, setIssued] = useState<{ text: string; warnings: string[] } | null>(null);
+  // Wrong machine, or the job can not start: heard, not only seen.
+  const wrongMachine = !!scan.data && !scan.data.eligibility.canStart && !scan.data.eligibility.issueFirst;
+  useEffect(() => {
+    if (wrongMachine) signal(false);
+  }, [wrongMachine]);
 
+  if (!scannedMachine.is(session!.user.id, machineId)) return <Navigate to={`/hh/job/${encodeURIComponent(woNo)}`} replace />;
   if (result) return <ResultPanel ok {...result} onDone={() => (void qc.invalidateQueries({ queryKey: ["hh"] }), navigate(`/hh/m/${machineId}`, { replace: true }))} />;
   if (!scan.data) return scan.error ? <ErrorPanel message={(scan.error as Error).message} onRetry={() => navigate(`/hh/m/${machineId}`, { replace: true })} retryLabel="Back to machine" /> : <Loading />;
   const wo = scan.data;
   const e = wo.eligibility;
+  const onMachine = machine.data?.machine.code;
   const step = wo.processes.find((p) => p.id === e.woProcessId) ?? wo.processes.find((p) => p.seq === wo.currentSeq) ?? null;
 
   const issuing = wo.material.find((l) => l.lineId === steps.params.get("issue"));
+  const leaveIssue = () => steps.back("issue", "lot", "epc", "nolabel");
+  if (issuing && !steps.params.get("epc") && !steps.params.get("lot") && !steps.params.get("nolabel"))
+    return (
+      <UnitScan
+        key={issuing.lineId}
+        title="Which unit is it?"
+        material={issuing.materialCode}
+        description={issuing.materialDescription}
+        lineId={issuing.lineId}
+        booked
+        checkEpc={(epc) => void lineOfUnit(epc, [issuing])}
+        onBack={leaveIssue}
+        onUnit={(u) => steps.open("noLabel" in u ? { nolabel: "1" } : { lot: u.lot || null, epc: u.epcNo ?? null }, true)}
+      />
+    );
   if (issuing)
     return (
       <IssueJobMaterial
-        key={issuing.lineId}
+        key={`${issuing.lineId}${steps.params.get("lot") ?? ""}${steps.params.get("epc") ?? ""}`}
         line={issuing}
         startLot={steps.params.get("lot") ?? ""}
         epcNo={steps.params.get("epc")}
-        onBack={() => steps.back("issue", "lot", "epc")}
+        onBack={leaveIssue}
         onSaved={(text, warnings) => {
           allowLeave();
           setIssued({ text, warnings });
           void qc.invalidateQueries({ queryKey: ["hh"] });
           void qc.invalidateQueries({ queryKey: ["planning"] });
-          steps.back("issue", "lot", "epc");
+          leaveIssue();
         }}
       />
     );
@@ -369,11 +417,12 @@ export function HandheldWorkOrder() {
 
   return (
     <div className="flex flex-1 flex-col gap-4">
-      <ScreenTitle icon={ClipboardList} title="Job Order" onBack={() => navigate(`/hh/m/${machineId}`)} />
+      <ScreenTitle icon={ClipboardList} title="Job Order" sub={onMachine ? `On ${onMachine}` : undefined} onBack={() => navigate(`/hh/m/${machineId}`)} />
+      <StepBar steps={START_STEPS} current={e.canStart ? 3 : e.issueFirst ? 2 : 1} />
       <div className="grid items-start gap-4 md:grid-cols-2">
         <Panel>
           <WoHeader pjo={wo.pjo} woNo={wo.woNo} process={step ? `${step.seq}/${wo.processes.length} ${step.process.name}` : "—"} />
-          {step && (
+          {step && !e.issueFirst && (
             <div className="grid grid-cols-2 gap-2">
               <Big label="Ready to run now" value={step.quantities.available} unit={wo.uom} strong />
               <Big label="Still to make" value={step.quantities.outstanding} unit={wo.uom} strong />
@@ -395,7 +444,7 @@ export function HandheldWorkOrder() {
           ) : (
             <>
               {e.blockers.map((b, i) => (
-                <Alert key={i} tone="danger">
+                <Alert key={i} tone={b.code === "ISSUE_MATERIAL_FIRST" ? "info" : "danger"}>
                   {b.message}
                 </Alert>
               ))}
@@ -420,7 +469,7 @@ export function HandheldWorkOrder() {
           )}
           {issued && <Alert tone={issued.warnings.length ? "warning" : "success"}>{[issued.text, ...issued.warnings].join(" ")}</Alert>}
           {(e.canStart || e.issueFirst) && <JobMaterialList lines={wo.material} onPick={(lineId, lot, epc) => (setIssued(null), steps.open({ issue: lineId, lot: lot || null, epc: epc ?? null }))} />}
-          <Section title="Route">
+          {!e.issueFirst && <Section title="Route">
             <ol className="divide-y divide-line overflow-hidden rounded-box border border-edge bg-base-100">
               {wo.processes.map((p) => (
                 <li key={p.id} className={cn("flex min-h-12 items-center justify-between gap-2 px-3 py-2", p.id === step?.id && "bg-action/8")}>
@@ -432,7 +481,7 @@ export function HandheldWorkOrder() {
                 </li>
               ))}
             </ol>
-          </Section>
+          </Section>}
           <TxError tx={tx} onRetry={checkIn} />
         </div>
       </div>
@@ -489,7 +538,7 @@ export function HandheldChangeMachine() {
   );
 }
 
-function WoHeader({ pjo, woNo, process }: { pjo: WoView["pjo"]; woNo: string; process: string }) {
+export function WoHeader({ pjo, woNo, process }: { pjo: WoView["pjo"]; woNo: string; process: string }) {
   return (
     <div className="flex gap-3">
       <ArtworkThumb file={pjo.artworkFile} className="size-20" />

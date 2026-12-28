@@ -60,6 +60,20 @@ export function RowButton({ icon, title, sub, aside, highlight, className, ...re
   );
 }
 
+/** A row that only informs: what to look for and scan, never something to choose. */
+export function RowInfo({ icon, title, sub, aside, highlight }: { icon?: LucideIcon; title: ReactNode; sub?: ReactNode; aside?: ReactNode; highlight?: boolean }) {
+  return (
+    <div className={cn("flex min-h-14 w-full items-center gap-3 rounded-box border p-3", highlight ? "border-action bg-action/8" : "border-line bg-surface-2")}>
+      {icon && <IconTile icon={icon} />}
+      <div className="min-w-0 flex-1">
+        <div className="text-lg leading-snug font-semibold break-words">{title}</div>
+        {sub && <div className="text-sm text-muted">{sub}</div>}
+      </div>
+      {aside}
+    </div>
+  );
+}
+
 /** One of several answers. */
 export function Tile({ on, tone, className, children, ...rest }: { on: boolean; tone?: "success" | "danger" } & ComponentProps<"button">) {
   const chosen = tone === "success" ? "border-success bg-success text-success-content" : tone === "danger" ? "border-error bg-error text-error-content" : "border-action bg-action/10 ring-1 ring-action";

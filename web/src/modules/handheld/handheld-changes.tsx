@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeftRight } from "lucide-react";
+import { useState } from "react";
 import { useNavigate } from "react-router";
 import { StatusBadge } from "@/components/status";
 import { Badge, Button, Spinner } from "@/components/ui";
@@ -8,8 +9,11 @@ import { formatDateTime, formatQty } from "@/lib/utils";
 import type { Candidate, Change } from "@/modules/shopfloor/monitor-pages";
 import { useAuth } from "@/stores/auth";
 import { ScreenTitle, useListPath } from "./handheld-home";
+import { signal } from "./feedback";
+import { ScanBox } from "./scan-box";
+import { sameCode } from "./scanned";
 import { TxError, useTransaction } from "./transaction";
-import { Alert, ErrorPanel, Panel, RowButton, Section } from "./ui";
+import { Alert, ErrorPanel, Panel, RowButton, RowInfo, Section } from "./ui";
 import { useSteps } from "./use-params";
 
 /** Machine changes on the floor: ask for one, see the answer; supervisors decide here too. */
@@ -23,23 +27,38 @@ export function HandheldChanges() {
   const waiting = useQuery({ queryKey: ["hh", "changes", "PENDING"], queryFn: () => api.get<Change[]>("/shopfloor/machine-changes?status=PENDING&pageSize=50"), refetchInterval: 15_000 });
   const latest = useQuery({ queryKey: ["hh", "changes", "latest"], queryFn: () => api.get<Change[]>("/shopfloor/machine-changes?pageSize=10"), refetchInterval: 15_000 });
   const jobs = useQuery({ enabled: picking, queryKey: ["hh", "changes", "candidates"], queryFn: () => api.get<Candidate[]>("/shopfloor/machine-changes/candidates") });
+  const [job, setJob] = useState<string | null>(null);
+  const [wrong, setWrong] = useState<string | null>(null);
+  const change = (s: Candidate) => navigate(`/hh/m/${s.assignedMachine.id}/change/${s.id}?wo=${encodeURIComponent(s.woNo)}&back=changes`);
+  const scan = (code: string) => {
+    const mine = jobs.data?.filter((s) => sameCode(s.woNo, code)) ?? [];
+    signal(mine.length > 0);
+    setWrong(mine.length ? null : code.toUpperCase());
+    if (mine.length === 1) change(mine[0]!);
+    else setJob(mine[0]?.woNo ?? null);
+  };
   const decided = latest.data?.filter((c) => c.status !== "PENDING").slice(0, 5) ?? [];
 
+  // Only the processes of the scanned job can be chosen.
+  const Row = job ? RowButton : RowInfo;
   if (picking)
     return (
       <div className="space-y-4">
         <ScreenTitle icon={ArrowLeftRight} title="Which job has to move?" onBack={() => steps.back("do")} />
         <p className="text-base text-muted">Stopped jobs and jobs planned next. A running job must be checked out first (type Machine Change).</p>
+        {!!jobs.data?.length && <ScanBox label="Scan the Job Order" placeholder="Job Order no." onScan={scan} />}
+        {wrong && <Alert tone="danger">{wrong} is not a job that can be moved now.</Alert>}
+        {job && <p className="text-base font-semibold">Which process of {job}?</p>}
         {jobs.data ? (
           jobs.data.length ? (
             <div className="grid gap-2 md:grid-cols-2">
-              {jobs.data.map((s) => (
-                <RowButton
+              {(job ? jobs.data.filter((s) => s.woNo === job) : jobs.data).map((s) => (
+                <Row
                   key={s.id}
                   title={`${s.woNo} on ${s.assignedMachine.code}`}
                   sub={`${s.process.name}, ${formatQty(s.quantities.outstanding)} ${s.uom} ${s.started ? "left" : "to make, not started"}`}
                   aside={s.down && <Badge tone="danger">Machine down</Badge>}
-                  onClick={() => navigate(`/hh/m/${s.assignedMachine.id}/change/${s.id}?wo=${encodeURIComponent(s.woNo)}&back=changes`)}
+                  {...(job ? { onClick: () => change(s) } : {})}
                 />
               ))}
             </div>

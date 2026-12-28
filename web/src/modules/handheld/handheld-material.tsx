@@ -12,13 +12,15 @@ import { epcQty, lineForEpc, scanEpc, type ScannedEpc } from "@/modules/planning
 import { signal } from "./feedback";
 import { ScreenTitle, useListPath } from "./handheld-home";
 import { ScanBox } from "./scan-box";
+import { sameCode, scanError } from "./scanned";
 import { TxButton, TxError, useTransaction } from "./transaction";
-import { Actions, Alert, allowLeave, ErrorPanel, FormScreen, Loading, Panel, QtyInput, ResultPanel, RowButton, Section, TextInput, Tile } from "./ui";
+import { Actions, Alert, allowLeave, ErrorPanel, FormScreen, Loading, Panel, QtyInput, ResultPanel, RowInfo, Section, TextInput, Tile } from "./ui";
+import { UnitScan } from "./unit-scan";
 import { useSteps } from "./use-params";
 
 /**
  * Handheld material movements for the store and the floor: scan the MRS (or
- * the Job Order barcode), scan the EPC of the unit (or pick the material), check
+ * the Job Order barcode), scan the EPC of the unit (or its Material Code, then its lot), check
  * the quantity. An EPC scanned first finds the MRS that need its material. Same API and
  * limits as the desktop MRS screens; every save has a transaction id, so a
  * retry after a network drop is never counted twice.
@@ -63,16 +65,18 @@ export function HandheldMaterial() {
   if (mrsId && lineId)
     return (
       <MovementForm
-        key={`${lineId}${epcNo ?? ""}`}
+        key={`${lineId}${epcNo ?? ""}${steps.params.get("lot") ?? ""}`}
         type={type}
         mrsId={mrsId}
         lineId={lineId}
         epcNo={epcNo}
-        onBack={() => steps.back("line", "epc")}
+        startLot={steps.params.get("lot") ?? ""}
+        noLabel={!!steps.params.get("nolabel")}
+        onBack={() => steps.back("line", "epc", "lot", "nolabel")}
         onDone={(next) => {
           allowLeave();
           // Back must not return to a movement that is saved.
-          steps.open(next === "line" ? { line: null, epc: null } : { line: null, epc: null, mrs: null }, true);
+          steps.open({ line: null, epc: null, lot: null, nolabel: null, ...(next === "line" ? {} : { mrs: null }) }, true);
         }}
       />
     );
@@ -87,6 +91,8 @@ export function HandheldMaterial() {
 function FindMrs({ type }: { type: MovementType }) {
   const { params, open: go } = useSteps();
   const code = params.get("code");
+  /** An EPC scanned before, on several MRS: the MRS or Job Order scanned now says which. */
+  const held = params.get("epc");
   const outward = type === "ISSUE" || type === "ADDITIONAL_ISSUE";
   // A scanned barcode is a whole number: JO-2026-00063 must not also match PJO-2026-00063's other Job Orders.
   const scanned = (code ?? "").trim().toUpperCase();
@@ -103,28 +109,35 @@ function FindMrs({ type }: { type: MovementType }) {
     staleTime: 0,
   });
   const epc = found.data?.epc ?? null;
-  const epcNo = epc?.epcNo ?? null;
+  const epcNo = epc?.epcNo ?? held;
   // A void or used unit: say so instead of listing requisitions it can't go to.
   const unusable = !epc ? null : epc.status === "VOID" ? `${epc.epcNo} is void: ${epc.voidReason}` : outward && epc.status === "ISSUED" ? `${epc.epcNo} is already issued. Return it first.` : null;
   const all = unusable ? [] : (found.data?.rows ?? []).filter((m) => !["CLOSED", "CANCELLED"].includes(m.status) && !(type === "ISSUE" && epc && m.status === "ISSUED"));
   const exact = all.filter((m) => m.mrsNo.toUpperCase() === scanned || m.workOrder.woNo.toUpperCase() === scanned);
-  const open = exact.length ? exact : all;
+  // Whole codes only, never a part of one.
+  const open = epc ? all : exact;
   const single = code !== null && found.data && open.length === 1 ? open[0]!.id : null;
   // One match: go straight to it (the scan already identified the sheet).
   useEffect(() => {
     if (single) go({ mrs: single, code: null, epc: epcNo }, true);
   }, [single, epcNo, go]);
+  // Several need this material: hold the unit until the MRS or Job Order is scanned.
+  const several = open.length > 1 ? (epc?.epcNo ?? null) : null;
+  useEffect(() => {
+    if (several && several !== held) go({ epc: several }, true);
+  }, [several, held, go]);
   if (single) return <Loading />;
   return (
     <>
-      <ScanBox label="Scan the MRS, Job Order or EPC" placeholder="e.g. MRS-2026-00001 or JO-2026-00001" onScan={(c) => (c === code ? void found.refetch() : go({ code: c }, code !== null))} busy={found.isFetching} />
+      {held && !epc && <Alert tone="info">Unit {held}: scan the MRS or Job Order it is for.</Alert>}
+      <ScanBox label={open.length > 1 ? (epc ? "Scan the MRS or Job Order" : "Scan the MRS") : "Scan the MRS, Job Order or EPC"} placeholder="e.g. MRS-2026-00001 or JO-2026-00001" onScan={(c) => (c === code ? void found.refetch() : go({ code: c }, code !== null))} busy={found.isFetching} />
       {found.error && !found.data && <Alert tone="danger">{(found.error as Error).message}</Alert>}
       {unusable && <Alert tone="danger">{unusable}</Alert>}
       {code !== null && found.data && !unusable && open.length === 0 && <Alert tone="warning">{epc ? (outward ? `No open MRS needs ${epc.materialCode}.` : `Nothing of ${epc.epcNo} is out on an open MRS.`) : outward ? `No open MRS found for "${code}".` : `No open MRS with material out found for "${code}".`}</Alert>}
       {open.length > 1 && (
-        <Section title={epc ? `${epc.materialCode} is on several MRS. Choose one:` : "Several MRS match. Choose one:"}>
+        <Section title={epc ? `${epc.materialCode} is on several MRS. Scan the one it is for:` : "This Job Order has several MRS. Scan one:"}>
           {open.map((m) => (
-            <RowButton key={m.id} title={m.mrsNo} sub={`${m.workOrder.woNo}, ${m.fatherCode}`} aside={<StatusBadge kind="mrs" value={m.status} />} onClick={() => go({ mrs: m.id, code: null, epc: epcNo })} />
+            <RowInfo key={m.id} title={m.mrsNo} sub={`${m.workOrder.woNo}, ${m.fatherCode}`} aside={<StatusBadge kind="mrs" value={m.status} />} />
           ))}
         </Section>
       )}
@@ -144,13 +157,22 @@ function PickLine({ type, mrsId, epcNo, onPick }: { type: MovementType; mrsId: s
     setBusy(true);
     setError(null);
     try {
-      const epc = await scanEpc(code, mrsId);
+      const material = lines.filter((l) => sameCode(l.materialCode, code));
+      if (material.length) {
+        const line = material.find((l) => lineAllowed(type, l));
+        if (!line) throw new Error(`Nothing of ${material[0]!.materialCode} can be ${MOVED[type]} right now.`);
+        signal(true);
+        return onPick(line.id, null);
+      }
+      const epc = await scanEpc(code, mrsId).catch((e: unknown) => {
+        throw e instanceof ApiError && e.status === 404 ? new Error(`${code} is not an EPC or a material of this MRS. For a lot no., scan the Material Code first, then the lot.`) : e;
+      });
       const line = lineForEpc(type, epc, lines);
       if (!replace) signal(true);
       onPick(line.id, epc.epcNo, replace);
     } catch (e) {
       signal(false);
-      setError((e as Error).message);
+      setError(scanError(e));
     } finally {
       setBusy(false);
     }
@@ -176,14 +198,13 @@ function PickLine({ type, mrsId, epcNo, onPick }: { type: MovementType; mrsId: s
       </Panel>
       {m.workOrder.status === "ON_HOLD" && (type === "ISSUE" || type === "ADDITIONAL_ISSUE") && <Alert tone="danger">Job Order on hold: {m.workOrder.holdReason}. Issue is refused until the hold is released.</Alert>}
       {usable.length === 0 && <Alert tone="info">Nothing on this MRS can be {MOVED[type]} right now.</Alert>}
-      {usable.length > 0 && <ScanBox label="Scan the EPC of the unit" placeholder="Scan or type the EPC no." onScan={(c) => void take(c)} busy={busy} />}
+      {usable.length > 0 && <ScanBox label="Scan the EPC or Material Code" placeholder="EPC or Material Code" onScan={(c) => void take(c)} busy={busy} />}
       {error && <Alert tone="danger">{error}</Alert>}
-      <Section title={usable.length > 0 ? "No EPC? Choose the material:" : "Material"}>
+      <Section title="Material on this MRS">
         {m.lines.map((l) => (
-          <RowButton
+          <RowInfo
             key={l.id}
-            disabled={!lineAllowed(type, l)}
-            onClick={() => onPick(l.id, null)}
+            highlight={lineAllowed(type, l)}
             title={l.materialCode}
             sub={
               <>
@@ -198,13 +219,13 @@ function PickLine({ type, mrsId, epcNo, onPick }: { type: MovementType; mrsId: s
   );
 }
 
-function MovementForm({ type, mrsId, lineId, epcNo, onBack, onDone }: { type: MovementType; mrsId: string; lineId: string; epcNo: string | null; onBack: () => void; onDone: (next: "line" | "new") => void }) {
+function MovementForm({ type, mrsId, lineId, epcNo, startLot: lot, noLabel, onBack, onDone }: { type: MovementType; mrsId: string; lineId: string; epcNo: string | null; startLot: string; noLabel: boolean; onBack: () => void; onDone: (next: "line" | "new") => void }) {
+  const steps = useSteps();
   const mrs = useMrsDetail(mrsId);
   const reasonCategory = REASON[type];
   const reasons = useQuery({ queryKey: ["hh", "reasons", reasonCategory], queryFn: () => api.get<{ id: string; code: string; description: string }[]>(`/material/reasons${qs({ category: reasonCategory, status: "ACTIVE" })}`), enabled: !!reasonCategory });
   const device = useQuery({ queryKey: ["hh", "device"], queryFn: () => api.get<{ assignedMachine: { id: string; code: string } | null }>("/shopfloor/device"), enabled: type === "SCRAP" });
   const [qty, setQty] = useState("");
-  const [lot, setLot] = useState("");
   const [wmsRef, setWmsRef] = useState("");
   const [reason, setReason] = useState("");
   const [step, setStep] = useState("");
@@ -228,6 +249,20 @@ function MovementForm({ type, mrsId, lineId, epcNo, onBack, onDone }: { type: Mo
   if (!line) return <ErrorPanel message="This material line was not found." onRetry={onBack} retryLabel="Back" />;
   if (epcNo && !unit.data && !done) return unit.error ? <ErrorPanel message={(unit.error as Error).message} onRetry={() => void unit.refetch()} /> : <Loading />;
   const lotOfUnit = unit.data?.lotRef ?? null;
+  if (!epcNo && !lot && !noLabel && !done)
+    return (
+      <UnitScan
+        title={MOVEMENT_LABEL[type]}
+        material={line.materialCode}
+        description={line.materialDescription}
+        lineId={lineId}
+        mrsId={mrsId}
+        booked={type === "ISSUE"}
+        checkEpc={(epc) => void lineForEpc(type, epc, [line])}
+        onBack={onBack}
+        onUnit={(u) => steps.open("noLabel" in u ? { nolabel: "1" } : { lot: u.lot || null, epc: u.epcNo ?? null }, true)}
+      />
+    );
 
   if (done) {
     const more = lineAllowed(type, done.line);
@@ -248,6 +283,7 @@ function MovementForm({ type, mrsId, lineId, epcNo, onBack, onDone }: { type: Mo
     );
   }
 
+  const note = issuing ? lotNote(lot, lots.data, type) : null;
   const submit = () =>
     void tx.run<{ txnNo: string; line: MrsLineView; replayed: boolean; warnings?: string[] }>(
       `/material/lines/${lineId}/${MOVEMENT_PATH[type]}`,
@@ -268,17 +304,12 @@ function MovementForm({ type, mrsId, lineId, epcNo, onBack, onDone }: { type: Mo
     );
 
   return (
-    <FormScreen title={MOVEMENT_LABEL[type]} subtitle={`${line.materialCode}, ${mrs.data.mrsNo}`} onCancel={onBack} dirty={qty !== fromUnit || !!lot || !!remarks || !!reason}>
+    <FormScreen title={MOVEMENT_LABEL[type]} subtitle={`${line.materialCode}, ${mrs.data.mrsNo}`} onCancel={onBack} dirty={qty !== fromUnit || !!remarks || !!reason}>
       {unit.data && <UnitPanel epc={unit.data} />}
       <QtyInput label="Quantity" value={qty} onChange={setQty} unit={line.uom} autoFocus hint={lineLimit(type, line)} />
       <TextInput label="WMS document no. (optional)" value={wmsRef} onChange={setWmsRef} />
-      {!lotOfUnit && <TextInput label="Lot / roll no. (scan or type)" value={lot} onChange={setLot} list={issuing ? `lots-${lineId}` : undefined} hint={issuing ? lotNote(lot, lots.data, type)?.text : undefined} />}
-      {issuing && (
-        <datalist id={`lots-${lineId}`}>
-          {type === "ISSUE" && lots.data?.booked?.map((b) => <option key={`b-${b.lotRef}`} value={b.lotRef}>{`${b.qty} ${line.uom}, booked`}</option>)}
-          {(type !== "ISSUE" || !lots.data?.booked) && lots.data?.lots.filter((l) => l.issuable).map((l) => <option key={l.inspectionNo} value={l.lotRef}>{`${l.qty} ${l.uom} · ${l.inspectionNo}`}</option>)}
-        </datalist>
-      )}
+      {!lotOfUnit && <p className="text-base font-semibold">{lot ? `Lot ${lot}` : "No lot"}</p>}
+      {!lotOfUnit && note && <Alert tone={note.tone === "ok" ? "success" : note.tone === "bad" ? "danger" : "warning"}>{note.text}</Alert>}
       {reasonCategory && (
         <fieldset>
           <legend className="mb-2 text-base font-semibold">Reason</legend>

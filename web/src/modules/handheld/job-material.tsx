@@ -11,7 +11,7 @@ import { InHandheld } from "./context";
 import { signal } from "./feedback";
 import { ScanBox } from "./scan-box";
 import { TxButton, TxError, useTransaction } from "./transaction";
-import { Actions, Alert, ErrorPanel, FormScreen, Loading, QtyInput, RowButton, Section, TextInput } from "./ui";
+import { Actions, Alert, ErrorPanel, FormScreen, Loading, QtyInput, RowButton, RowInfo, Section, TextInput } from "./ui";
 
 /** One MRS line of a Job Order, as sent with the Job Order scan. */
 export interface JobMaterialLine {
@@ -35,7 +35,7 @@ const useCanIssue = () => {
 const same = (a: string, b: string) => a.trim().toUpperCase() === b.trim().toUpperCase();
 
 /** The material a scanned unit is for, or why it can't be issued to this job (the server checks everything again). */
-function lineOfUnit(epc: Epc, open: JobMaterialLine[]) {
+export function lineOfUnit(epc: Epc, open: JobMaterialLine[]) {
   if (epc.status === "VOID") throw new Error(`${epc.epcNo} is void: ${epc.voidReason}`);
   if (epc.status === "ISSUED") throw new Error(`${epc.epcNo} is already issued. Return it first.`);
   const mine = open.filter((l) => same(l.materialCode, epc.materialCode));
@@ -48,7 +48,7 @@ function lineOfUnit(epc: Epc, open: JobMaterialLine[]) {
 
 /**
  * Material of a Job Order before Check In: scan the EPC or the lot on the roll (or the
- * Material Code), or tap the material. The server decides whether the job may start.
+ * Material Code). Only the web journeys may also choose the material. The server decides whether the job may start.
  */
 export function JobMaterialList({ lines, onPick }: { lines: JobMaterialLine[]; onPick: (lineId: string, lot: string, epcNo?: string) => void }) {
   const canIssue = useCanIssue();
@@ -58,6 +58,7 @@ export function JobMaterialList({ lines, onPick }: { lines: JobMaterialLine[]; o
   const [loose, setLoose] = useState("");
   const [busy, setBusy] = useState(false);
   if (!lines.length) return null;
+  const Row = inApp ? RowInfo : RowButton;
   // What has nothing yet comes first: it holds the Check In.
   const open = lines.filter((l) => Number(l.remainingToIssue) > 0).sort((a, b) => Number(Number(a.issued) > 0) - Number(Number(b.issued) > 0));
 
@@ -83,6 +84,8 @@ export function JobMaterialList({ lines, onPick }: { lines: JobMaterialLine[]; o
     } finally {
       setBusy(false);
     }
+    // On the handheld an unknown barcode is never taken for a lot: the material is scanned first.
+    if (inApp) return refuse(`${code} is not an EPC, a booked lot or a material still to issue for this Job Order. For another lot no., scan the Material Code first, then the lot.`);
     const free = open.filter((l) => !l.booked);
     if (free.length === 1) return onPick(free[0]!.lineId, code.trim());
     if (free.length) return setLoose(code.trim());
@@ -100,12 +103,11 @@ export function JobMaterialList({ lines, onPick }: { lines: JobMaterialLine[]; o
           const none = !(Number(l.issued) > 0);
           const left = Number(l.remainingToIssue) > 0;
           return (
-            <RowButton
+            <Row
               key={l.lineId}
               icon={left ? PackageOpen : CheckCircle2}
               highlight={none}
-              disabled={!left || !canIssue}
-              onClick={() => onPick(l.lineId, l.booked ? "" : loose)}
+              {...(inApp ? {} : { disabled: !left || !canIssue, onClick: () => onPick(l.lineId, l.booked ? "" : loose) })}
               title={
                 <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   {l.materialCode}
@@ -131,6 +133,8 @@ export function JobMaterialList({ lines, onPick }: { lines: JobMaterialLine[]; o
 
 /** Quantity of one unit or lot, then saved as an issue on its MRS. */
 export function IssueJobMaterial({ line, startLot, epcNo, onBack, onSaved }: { line: JobMaterialLine; startLot: string; epcNo?: string | null; onBack: () => void; onSaved: (text: string, warnings: string[]) => void }) {
+  // On the handheld the unit is scanned before this screen.
+  const inApp = useContext(InHandheld);
   const [lot, setLot] = useState(startLot);
   const [typed, setTyped] = useState<string | null>(null);
   const tx = useTransaction();
@@ -155,7 +159,9 @@ export function IssueJobMaterial({ line, startLot, epcNo, onBack, onSaved }: { l
           <span className="font-semibold">{unit.data.epcNo}</span>, {formatQty(unit.data.remaining)} of {formatQty(unit.data.qty)} {unit.data.uom} not issued{unit.data.lotRef ? `, lot ${unit.data.lotRef}` : ""}
         </p>
       )}
-      {!unit.data?.lotRef && <TextInput label="Lot / roll no. (scan or type)" value={lot} onChange={setLot} list={`job-lots-${line.lineId}`} hint={note?.text} />}
+      {inApp && !unit.data?.lotRef && <p className="text-base font-semibold">{lot ? `Lot ${lot}` : "No lot"}</p>}
+      {inApp && !unit.data?.lotRef && note && <Alert tone={note.tone === "ok" ? "success" : note.tone === "bad" ? "danger" : "warning"}>{note.text}</Alert>}
+      {!inApp && !unit.data?.lotRef && <TextInput label="Lot / roll no. (scan or type)" value={lot} onChange={setLot} list={`job-lots-${line.lineId}`} hint={note?.text} />}
       <datalist id={`job-lots-${line.lineId}`}>
         {line.booked
           ? line.booked.map((b) => <option key={b.lotRef} value={b.lotRef}>{`${formatQty(b.qty)} ${line.uom}, booked`}</option>)

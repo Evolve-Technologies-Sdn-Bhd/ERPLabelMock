@@ -4,7 +4,8 @@ import { LoadingState } from "@/components/common";
 import { AppShell } from "@/components/layout";
 import { MODULES_PATH, NAV_MODULES } from "@/config/navigation";
 import { ChangePasswordPage, LoginPage } from "@/pages/auth-pages";
-import { ForbiddenPage, NotBuiltPage, NotFoundPage } from "@/pages/general-pages";
+import { ErrorPage, ForbiddenPage, FullErrorPage, NotFoundPage } from "@/pages/error-page";
+import { NotBuiltPage } from "@/pages/general-pages";
 import { ConfigurationDashboardPage, CoreDashboardPage, SalesDashboardPage, WmsDashboardPage } from "@/modules/dashboards/area-dashboard-page";
 import { DashboardPage } from "@/pages/dashboard";
 import { ModulesPage } from "@/pages/modules-page";
@@ -329,39 +330,55 @@ export const PAGE_ROUTES: RouteObject[] = [
 ];
 
 export const router = createBrowserRouter([
-  { path: "/login", element: <LoginPage /> },
-  // Handheld app: own mobile shell and sign-in, same API and rules.
   {
-    path: "/hh",
-    element: <HandheldShell />,
+    // A page that fails is replaced by ErrorPage inside its shell; this one catches the rest.
+    errorElement: <FullErrorPage />,
     children: [
-      { index: true, element: <HandheldHome /> },
-      { path: "module/:moduleId", element: <HandheldModule /> },
-      { path: "qc/iqc", element: <HandheldIqc /> },
-      { path: "qc/oqc", element: <HandheldOqc /> },
-      { path: "changes", element: <HandheldChanges /> },
-      { path: "rolls", element: <HandheldRolls /> },
-      { path: "handover", element: <HandheldHandover /> },
-      { path: "m/:machineId", element: <HandheldMachine /> },
-      { path: "m/:machineId/wo/:woNo", element: <HandheldWorkOrder /> },
-      { path: "m/:machineId/change/:woProcessId", element: <HandheldChangeMachine /> },
-      { path: "material/:type", element: <HandheldMaterial /> },
-    ],
-  },
-  {
-    element: <RequireAuth />,
-    children: [
+      { path: "/login", element: <LoginPage /> },
+      // Handheld app: own mobile shell and sign-in, same API and rules.
       {
-        element: <AppShell />,
+        path: "/hh",
+        element: <HandheldShell />,
         children: [
-          { index: true, element: <DashboardPage /> },
-          { path: MODULES_PATH, element: <ModulesPage /> },
-          { path: "/account/password", element: <ChangePasswordPage /> },
-          // User journeys: a guide over the real pages, open to every signed-in user.
-          { path: "/flows", element: <FlowsPage /> },
-          { path: "/flows/:id", element: <FlowPage /> },
-          ...PAGE_ROUTES,
-          { path: "*", element: <NotFoundPage /> },
+          {
+            errorElement: <ErrorPage handheld />,
+            children: [
+              { index: true, element: <HandheldHome /> },
+              { path: "module/:moduleId", element: <HandheldModule /> },
+              { path: "qc/iqc", element: <HandheldIqc /> },
+              { path: "qc/oqc", element: <HandheldOqc /> },
+              { path: "changes", element: <HandheldChanges /> },
+              { path: "rolls", element: <HandheldRolls /> },
+              { path: "handover", element: <HandheldHandover /> },
+              { path: "m/:machineId", element: <HandheldMachine /> },
+              { path: "m/:machineId/wo/:woNo", element: <HandheldWorkOrder /> },
+              { path: "m/:machineId/change/:woProcessId", element: <HandheldChangeMachine /> },
+              { path: "material/:type", element: <HandheldMaterial /> },
+            ],
+          },
+        ],
+      },
+      {
+        element: <RequireAuth />,
+        children: [
+          {
+            element: <AppShell />,
+            children: [
+              {
+                errorElement: <ErrorPage />,
+                children: [
+                  { index: true, element: <DashboardPage /> },
+                  { path: MODULES_PATH, element: <ModulesPage /> },
+                  { path: "/account/password", element: <ChangePasswordPage /> },
+                  // User journeys: a guide over the real pages, open to every signed-in user.
+                  { path: "/flows", element: <FlowsPage /> },
+                  { path: "/flows/:id", element: <FlowPage /> },
+                  ...PAGE_ROUTES,
+                  { path: "*", element: <NotFoundPage /> },
+                ],
+              },
+            ],
+          },
         ],
       },
     ],

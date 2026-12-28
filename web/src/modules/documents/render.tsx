@@ -112,7 +112,7 @@ export function DocumentPages(props: Props) {
   return (
     <>
       {/* Off-screen measurement copy at the real content width. */}
-      <div ref={measureRef} aria-hidden className={cn("doc-paper", def.sheet && "doc-sheet", `doc-accent-${layout.page.accent}`)} style={{ position: "absolute", left: -100_000, top: 0, width: contentW, fontSize: `${layout.page.fontSizePt}pt`, visibility: "hidden" }}>
+      <div ref={measureRef} aria-hidden className={cn("doc-paper", (def.sheet || def.formal) && "doc-sheet", def.formal && "doc-formal", `doc-accent-${layout.page.accent}`)} style={{ position: "absolute", left: -100_000, top: 0, width: contentW, fontSize: `${layout.page.fontSizePt}pt`, visibility: "hidden" }}>
         <div data-m="header-first" className="flow-root">
           <Header {...props} first onPicture={onPicture} />
         </div>
@@ -124,21 +124,21 @@ export function DocumentPages(props: Props) {
         </div>
         {sections.map(({ s, def: d, block }) => (
           <div key={s.key} data-m={`sec-${s.key}`} className="flow-root">
-            <Section sheet={def.sheet} title={s.title || (d.untitled ? "" : d.label)} def={d} columns={s.columns} block={block} landscape={layout.page.orientation === "landscape"} density={layout.page.density} />
+            <Section sheet={def.sheet} formal={def.formal} title={s.title || (d.untitled ? "" : d.label)} def={d} columns={s.columns} block={block} landscape={layout.page.orientation === "landscape"} density={layout.page.density} />
           </div>
         ))}
         <div data-m="notes" className="flow-root">
           <Notes layout={layout} />
         </div>
         <div data-m="signatures" className="flow-root">
-          <Signatures layout={layout} />
+          <Signatures layout={layout} boxed={def.formal} />
         </div>
       </div>
       <div className="flex flex-col items-center gap-4" style={{ zoom: props.zoom ?? 1 }}>
       {(pages ?? [[]]).map((items, i) => (
         <div
           key={i}
-          className={cn("doc-paper doc-page", def.sheet && "doc-sheet", `doc-accent-${layout.page.accent}`)}
+          className={cn("doc-paper doc-page", (def.sheet || def.formal) && "doc-sheet", def.formal && "doc-formal", `doc-accent-${layout.page.accent}`)}
           style={{ width: w * MM, height: h * MM, padding: pad, fontSize: `${layout.page.fontSizePt}pt` }}
           data-doc-page
         >
@@ -147,11 +147,11 @@ export function DocumentPages(props: Props) {
             <div className="min-h-0 flex-1 overflow-hidden">
               {items.map((it, k) => {
                 if (it.kind === "notes") return <Notes key={k} layout={layout} />;
-                if (it.kind === "signatures") return <Signatures key={k} layout={layout} />;
+                if (it.kind === "signatures") return <Signatures key={k} layout={layout} boxed={def.formal} />;
                 const x = sections.find((y) => y.s.key === it.key);
                 if (!x) return null;
                 const block = it.rows && x.block.kind === "table" ? { ...x.block, rows: x.block.rows.slice(it.rows[0], it.rows[1]) } : x.block;
-                return <Section key={k} sheet={def.sheet} page={i + 1} pages={total} title={`${x.s.title || (x.def.untitled ? "" : x.def.label)}${it.cont ? " (continued)" : ""}`} def={x.def} columns={x.s.columns} block={block} landscape={layout.page.orientation === "landscape"} density={layout.page.density} />;
+                return <Section key={k} sheet={def.sheet} formal={def.formal} page={i + 1} pages={total} title={`${x.s.title || (x.def.untitled ? "" : x.def.label)}${it.cont ? " (continued)" : ""}`} def={x.def} columns={x.s.columns} block={block} landscape={layout.page.orientation === "landscape"} density={layout.page.density} />;
               })}
             </div>
             <Footer {...props} page={i + 1} pages={total} />
@@ -206,6 +206,25 @@ function Header({ type, layout, letterhead, data, first, onPicture }: Props & { 
       )}
     </p>
   );
+  if (docTypeDef(type).formal)
+    return (
+      <div className="mb-[4mm]">
+        {picture ? <img src={picture} alt={letterhead?.companyName ?? ""} onLoad={onPicture} className="block max-h-[34mm] w-full object-contain object-left" /> : brand}
+        <div className={cn("mt-[3mm] flex items-end justify-between gap-[5mm]", hd.divider && "doc-accent-border border-b-2 pb-[2mm]")}>
+          <div className="min-w-0">
+            <p className="text-[1.6em] leading-tight font-bold">{hd.title}</p>
+            {hd.subtitle && <p className="text-[0.9em]">{hd.subtitle}</p>}
+            {number}
+          </div>
+          {hd.showBarcode && data.barcode && (
+            <div className="doc-barcode h-[13mm] w-[56mm] shrink-0">
+              <Barcode value={data.barcode} scale={2} height={8} />
+            </div>
+          )}
+        </div>
+        {hd.extraText && <p className="mt-[2mm] text-[0.9em] whitespace-pre-line">{hd.extraText}</p>}
+      </div>
+    );
   // The picture has the logo, name and address in it (smaller on a compact page, so a Master Card stays on one sheet): only the title and the number go under it.
   if (picture && !sheet)
     return (
@@ -321,9 +340,9 @@ function SectionTitle({ children, plain }: { children: ReactNode; plain?: "ruled
   );
 }
 
-function Section({ title, def, columns, block, landscape, density, sheet, page = 1, pages = 1 }: { sheet?: boolean; page?: number; pages?: number; title: string; def: SectionDef; columns?: string[]; block: Block; landscape: boolean; density: "compact" | "comfortable" }) {
+function Section({ title, def, columns, block, landscape, density, sheet, formal, page = 1, pages = 1 }: { sheet?: boolean; formal?: boolean; page?: number; pages?: number; title: string; def: SectionDef; columns?: string[]; block: Block; landscape: boolean; density: "compact" | "comfortable" }) {
   // The customer's sheet is kept on one page where it can be.
-  const cell = sheet ? "px-[1.5mm] py-[0.4mm]" : density === "compact" ? "px-[1.5mm] py-[0.8mm]" : "px-[2mm] py-[1.4mm]";
+  const cell = formal ? "px-[1mm] py-[1mm]" : sheet ? "px-[1.5mm] py-[0.4mm]" : density === "compact" ? "px-[1.5mm] py-[0.8mm]" : "px-[2mm] py-[1.4mm]";
   return (
     <div className={sheet ? "pb-[2.5mm]" : "pb-[4mm]"}>
       {title && <SectionTitle plain={def.plain && (block.kind === "text" ? "ruled" : "underlined")}>{title}</SectionTitle>}
@@ -357,7 +376,11 @@ function Section({ title, def, columns, block, landscape, density, sheet, page =
       )}
       {block.kind === "revision" && <Revision block={block} cell={cell} />}
       {block.kind === "table" && block.caption && <p className="mb-[1mm] font-medium">{block.caption}</p>}
-      {block.kind === "table" && <Table def={def} columns={columns} rows={block.rows} cell={cell} />}
+      {block.kind === "table" && (
+        <div className={cn(formal && "text-[0.87em]")}>
+          <Table def={def} columns={columns} rows={block.rows} cell={cell} dense={formal} />
+        </div>
+      )}
     </div>
   );
 }
@@ -476,15 +499,16 @@ function Revision({ block, cell }: { block: Extract<Block, { kind: "revision" }>
   );
 }
 
-function Table({ def, columns, rows, cell }: { def: SectionDef; columns?: string[]; rows: Record<string, string>[]; cell: string }) {
+function Table({ def, columns, rows, cell, dense }: { def: SectionDef; columns?: string[]; rows: Record<string, string>[]; cell: string; dense?: boolean }) {
   const cols = (columns ?? def.columns!.filter((c) => !c.off).map((c) => c.key)).map((k) => def.columns!.find((c) => c.key === k)).filter((c): c is NonNullable<typeof c> => !!c);
   const weight = (k: string, blank?: boolean) => (NARROW.has(k) ? 0.45 : WIDE.has(k) ? 2.6 : blank ? 1.6 : 1.15);
-  const total = cols.reduce((a, c) => a + weight(c.key, c.blank), 0);
+  const share = (c: (typeof cols)[number]) => c.weight ?? weight(c.key, c.blank);
+  const total = cols.reduce((a, c) => a + share(c), 0);
   return (
     <table className={cn("w-full table-fixed border-collapse", def.plain ? "doc-table-plain" : "doc-table")}>
       <colgroup>
         {cols.map((c) => (
-          <col key={c.key} style={{ width: `${(weight(c.key, c.blank) / total) * 100}%` }} />
+          <col key={c.key} style={{ width: `${(share(c) / total) * 100}%` }} />
         ))}
       </colgroup>
       <thead>
@@ -507,7 +531,7 @@ function Table({ def, columns, rows, cell }: { def: SectionDef; columns?: string
         {rows.map((r, i) => (
           <tr key={i}>
             {cols.map((c) => (
-              <td key={c.key} className={cn("align-top break-words whitespace-pre-line", !def.plain && "border", cell, c.blank && "h-[8mm]", c.align === "right" && "text-right tabular-nums", c.align === "center" && "text-center")}>
+              <td key={c.key} className={cn("align-top break-words whitespace-pre-line", !def.plain && "border", cell, c.blank && (dense ? "h-[6.5mm]" : "h-[8mm]"), c.align === "right" && "text-right tabular-nums", c.align === "center" && "text-center")}>
                 {r[c.key] ?? ""}
               </td>
             ))}
@@ -528,8 +552,37 @@ function Notes({ layout }: { layout: DocLayout }) {
   );
 }
 
-function Signatures({ layout }: { layout: DocLayout }) {
+function Signatures({ layout, boxed }: { layout: DocLayout; boxed?: boolean }) {
   if (!layout.signatures.length) return null;
+  if (boxed)
+    return (
+      <table className="doc-table mt-[3mm] w-full table-fixed border-collapse">
+        <thead>
+          <tr>
+            {layout.signatures.map((s, i) => (
+              <th key={i} className="border px-[2mm] py-[1mm] text-left font-semibold">
+                {s.label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            {layout.signatures.map((_, i) => (
+              <td key={i} className="border px-[2mm] pt-[17mm] pb-[1.5mm]">
+                {["Name", "Date"].map((l) => (
+                  <p key={l} className="flex items-end pt-[1.5mm]">
+                    <span className="w-[11mm] shrink-0">{l}</span>
+                    <span className="mr-[1.5mm]">:</span>
+                    <span className="doc-rule min-h-[1.4em] flex-1 border-b" />
+                  </p>
+                ))}
+              </td>
+            ))}
+          </tr>
+        </tbody>
+      </table>
+    );
   return (
     <div className="grid gap-[6mm] pt-[8mm] pb-[2mm]" style={{ gridTemplateColumns: `repeat(${layout.signatures.length}, minmax(0, 1fr))` }}>
       {layout.signatures.map((s, i) => (

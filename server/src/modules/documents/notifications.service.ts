@@ -52,7 +52,7 @@ export async function notifications(deps: Deps, user: AuthUser, alerts: Alert[])
         key: `down-${down.breakdown?.id ?? down.machineId}-${down.status}-${down.estimatePassed}-${down.stuck.map((s) => s.woNo).join()}`,
         area: "MACHINES",
         severity: down.status === "BREAKDOWN" || down.stuck.length ? "critical" : "medium",
-        type: "Machine down", record: down.machineCode, reason: "", at: down.since, role: "Maintenance", action: "Repair, then release the machine", path: "/shopfloor/machine-output-control?tab=breakdowns",
+        type: "Machine down", record: down.machineCode, reason: "", at: down.since, role: "Maintenance", action: "Repair, then release the machine", path: "/shopfloor/machine-downtime",
         detail: { kind: "down", down },
       });
     }

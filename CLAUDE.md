@@ -169,10 +169,13 @@ Run typecheck, test and build before declaring work done.
   `nextSoNo()` / `nextPjoNo()` (`planning/order-no.ts`). Without a sales order no. (sample, order by hand) it stays `PJO-<year>-<number>`.
 - **Production Order sheet (2026-12-24, user request):** the PJO prints as the customer's own form (`DocTypeDef.sheet`, serif, letterhead
   picture, no footer): `productionOrder()` in `documents/data.ts`, content only from `productionSheet()` (`planning/production-sheet.ts`,
-  `GET …/production-job-orders/:id/sheet`). **One barcode = the job no.**, never one per process; a draft prints the same from its Master Card.
-  Steps are numbered in tens; machine = assigned, else planned, else the card's default machines; pick list = calculated need rounded up
+  `GET …/production-job-orders/:id/sheet`). **One barcode = the job no.**, at the right end of the title row, title far left (2026-12-28, user request), never one per process; a draft prints the same from its Master Card.
+  Steps are numbered in tens, in one column; machine = assigned, else planned, else the card's default machines; pick list = calculated need rounded up
   (packs to one decimal); an entry without data stays blank. `orderType` / `soItemRemark` (PJO) and Customer Master `area` are only printed.
   `server/tests/production-order-sheet.test.ts`.
+- **Material Requisition Sheet (2026-12-28, user request):** a formal form on one A4 portrait page (`DocTypeDef.formal`): look of the Production
+  Order sheet (serif, black rules), title left and MRS barcode right under the letterhead, details as lines, boxes to sign (`Signatures boxed`).
+  Up to about 17 material lines fit one page with the letterhead picture; more continue on a next page, never cut off.
 - **Labels (2026-12-09, user request):** shipping, machine and Job Order labels all
   print through a label template of their type (System › Label Templates): fields,
   order, caption, size, barcode, company / logo, title, bottom line; one default per
@@ -294,6 +297,9 @@ Run typecheck, test and build before declaring work done.
   Days ahead, frozen window and QC and packing hours are one row (`schedule_settings`, `schedule-settings.ts`, Settings button), read by
   every calculation: never an entry or a parameter of one. Put first ignores the frozen window for its own run only. On screen say Replan and
   Put first; "auto schedule" in these notes = the same calculation. The plan still doesn't follow a breakdown, priority, shift or speed change by itself.
+- **Shopfloor pages (2026-12-28, user request):** one concept per page, no tabs (`monitor-pages.tsx`). Machine Output Control = machines now, then one table
+  of output (per machine also running hours, breakdown hours, utilisation). Check In/Check Out, Machine Downtime (breakdowns + stops) and Machine Change
+  are their own menu pages; old `?tab=` links redirect (`OldOutputTabs`, router).
 - **Production time (2026-12-08, user request):** no production in a break,
   during a breakdown or outside the shifts. `workedSpans()` (`calendar.rules.ts`)
   is the one rule for sessions: timeline, session list and utilisation use it

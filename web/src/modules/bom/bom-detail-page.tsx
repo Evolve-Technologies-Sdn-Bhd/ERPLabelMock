@@ -6,7 +6,7 @@ import { Navigate, useParams, useSearchParams } from "react-router";
 import { EmptyState, ErrorState, LoadingState, PageHeader, Paged, Tabs } from "@/components/common";
 import { Badge, Button, Card, LinkButton } from "@/components/ui";
 import { api } from "@/lib/api";
-import { formatDateTime, humanize } from "@/lib/utils";
+import { formatDateTime, formatQty, humanize } from "@/lib/utils";
 import { useAuth } from "@/stores/auth";
 import { fileUrl, rev, useArtworkRevisions, useBom, useBomHistory, useComponentRevisions, type BomDetail, type ComponentLine, type ComponentRevision, type LineChange } from "./api";
 import { detailText, measurementText } from "./artwork-details";
@@ -237,7 +237,15 @@ const Heading = ({ children }: { children: ReactNode }) => <h2 className="font-d
 
 function ComponentTable({ lines, actions }: { lines: (Omit<ComponentLine, "sonCodeId" | "materialId" | "status" | "materialActive"> & Partial<ComponentLine>)[]; actions?: (l: ComponentLine) => ReactNode }) {
   return (
-    <Paged rows={lines}>
+    <Paged
+      rows={lines}
+      filters={[
+        { key: "material", label: "Material", text: (l) => `${l.materialCode} ${l.materialDescription}` },
+        { key: "qty", label: "Required Qty", text: (l) => formatQty(l.quantity) },
+        { key: "uom", label: "Unit", text: (l) => l.uom ?? "" },
+        { key: "remarks", label: "Remarks", text: (l) => l.remarks ?? "" },
+      ]}
+    >
     {(shown) => (
     <div className="relative -mx-4 overflow-x-auto">
       <table className="w-full text-left text-sm">

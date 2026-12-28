@@ -2,7 +2,8 @@ import { Plus } from "lucide-react";
 import { useCallback, useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 import { DataTable, PageHeader, SearchInput, type Column, type SortState } from "@/components/common";
-import { Filter, FilterText } from "@/components/table-tools";
+import { FilterText } from "@/components/list-filters";
+import { Filter } from "@/components/table-tools";
 import { Badge, Button, Input, Select } from "@/components/ui";
 import { CustomerSelect } from "@/modules/master-data/reference-pickers";
 import { formatDate } from "@/lib/utils";
@@ -70,7 +71,7 @@ function LabelList() {
 
   const text = (k: LabelFilter, label: string, whole = false) => (
     <Filter key={k} label={label} active={!!filter[k]}>
-      <FilterText label={label} whole={whole} value={filter[k]} onChange={(v) => setParam({ [k]: v })} />
+      <FilterText label={label} number={whole} whole={whole} value={filter[k]} onChange={(v) => setParam({ [k]: whole ? v.replace(/^0+/, "") : v })} />
     </Filter>
   );
 

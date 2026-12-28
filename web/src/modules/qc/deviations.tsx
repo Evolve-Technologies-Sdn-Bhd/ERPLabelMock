@@ -3,6 +3,7 @@ import { Plus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { DataTable, SearchInput, type Column } from "@/components/common";
+import { useColumnFilters } from "@/components/list-filters";
 import { useUrlFilters } from "@/components/forms";
 import { Badge, Button, Dialog, Field, Input, Select, Textarea } from "@/components/ui";
 import { api, qs } from "@/lib/api";
@@ -41,7 +42,8 @@ export function DeviationsTab() {
   const { can } = useAuth();
   const { get, set, page } = useUrlFilters();
   const [adding, setAdding] = useState(false);
-  const p = { page, q: get("q"), status: get("status") };
+  const filters = useColumnFilters("deviations");
+  const p = { page, q: get("q"), status: get("status"), ...filters.query };
   const list = useQuery({ queryKey: ["qc", "deviations", p], queryFn: () => api.list<Deviation>(`/qc/deviations${qs(p)}`), placeholderData: (prev) => prev });
   const openId = get("open");
   const open = list.data?.data.find((d) => d.id === openId) ?? null;
@@ -74,6 +76,7 @@ export function DeviationsTab() {
         pageCount={list.data?.meta.pageCount}
         total={list.data?.meta.total}
         onPage={(x) => set({ page: String(x) })}
+        filters={filters}
         onRowClick={(d) => set({ open: d.id })}
         toolbar={
           <>

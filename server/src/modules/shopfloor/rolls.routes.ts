@@ -2,6 +2,7 @@ import { Router, type Request } from "express";
 import { z } from "zod";
 import type { Deps } from "../../deps";
 import type { Prisma } from "../../generated/prisma/client";
+import { by, columnFilters } from "../../lib/column-filter";
 import { errors } from "../../lib/errors";
 import { body, idParam, ok, pageMeta, params, query } from "../../lib/http";
 import { nextNumber } from "../../lib/numbering";
@@ -73,13 +74,26 @@ export function rollRoutes(deps: Deps) {
   const change = (tx: Tx, a: Actor, id: string, data: Prisma.ProductionRollUncheckedUpdateInput, event: { type: "MOVED" | "HELD" | "RELEASED" | "SPLIT" | "MERGED" | "USED"; location?: string | null; note?: string | null }) =>
     tx.productionRoll.update({ where: { id }, data: { ...data, events: { create: { ...event, createdAt: deps.now(), createdById: a.user.id } } } });
 
+  /** Separate filters of the list (web: config/list-filters.ts). */
+  const columns = columnFilters<Prisma.ProductionRollWhereInput>(db, {
+    no: by.text((c) => ({ rollNo: c })),
+    job: by.text((c) => ({ workOrder: { woNo: c } })),
+    label: by.text((c) => ({ workOrder: { pjo: { artworkRevision: { labelDescription: c } } } })),
+    process: by.text((c) => ({ woProcess: { process: { name: c } } })),
+    qty: by.number((r) => ({ qty: r })),
+    uom: by.text((c) => ({ uom: c })),
+    location: by.text((c) => ({ location: c })),
+    qcHold: by.yesNo((yes) => ({ heldByInspectionId: yes ? { not: null } : null })),
+    made: by.moment((r) => ({ createdAt: r })),
+  });
   r.get("/", VIEW, async (req, res) => {
     const f = query(req, z.object({ page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(200).default(25), q: z.string().trim().max(60).optional(), status: z.enum(["OPEN", "HOLD", "SPLIT", "MERGED", "USED"]).optional(), workOrderId: z.uuid().optional() }));
-    const where: Prisma.ProductionRollWhereInput = {
+    const base: Prisma.ProductionRollWhereInput = {
       ...(f.status ? { status: f.status } : {}),
       ...(f.workOrderId ? { workOrderId: f.workOrderId } : {}),
       ...(f.q ? { OR: [{ rollNo: { contains: f.q } }, { location: { contains: f.q } }, { workOrder: { woNo: { contains: f.q } } }] } : {}),
     };
+    const where: Prisma.ProductionRollWhereInput = { AND: [base, ...(await columns(req))] };
     const [total, rows] = await Promise.all([db.productionRoll.count({ where }), db.productionRoll.findMany({ where, include, orderBy: { rollNo: "desc" }, skip: (f.page - 1) * f.pageSize, take: f.pageSize })]);
     res.json(ok(rows.map(view), pageMeta(f.page, f.pageSize, total)));
   });

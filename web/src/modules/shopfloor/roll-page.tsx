@@ -3,6 +3,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
 import { DataTable, PageHeader, SearchInput, type Column } from "@/components/common";
+import { useColumnFilters } from "@/components/list-filters";
 import { FormDialog, JobOrderField, useUrlFilters, type Picked } from "@/components/forms";
 import { Badge, Button, Dialog, Field, Input, Select, Spinner, type Tone } from "@/components/ui";
 import { api, qs } from "@/lib/api";
@@ -48,7 +49,8 @@ export function RollPage() {
   const { can } = useAuth();
   const manage = can("shopfloor.roll.manage");
   const { get, set, page } = useUrlFilters();
-  const p = { page, q: get("q"), status: get("status") };
+  const filters = useColumnFilters("rolls");
+  const p = { page, q: get("q"), status: get("status"), ...filters.query };
   const list = useQuery({ queryKey: ["rolls", p], queryFn: () => api.list<Roll>(`/rolls${qs(p)}`), placeholderData: (prev) => prev });
   const [adding, setAdding] = useState(false);
   const [picked, setPicked] = useState<Roll[]>([]);
@@ -113,6 +115,7 @@ export function RollPage() {
         pageCount={list.data?.meta.pageCount}
         total={list.data?.meta.total}
         onPage={(n) => set({ page: String(n) })}
+        filters={filters}
         onRowClick={(r) => show(r.id)}
         selectable={false}
         toolbar={

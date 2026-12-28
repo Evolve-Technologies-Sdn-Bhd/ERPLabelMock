@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import type { Prisma } from "../../generated/prisma/client";
 import type { Deps } from "../../deps";
+import { by, columnFilters } from "../../lib/column-filter";
 import { errors } from "../../lib/errors";
 import { body, changes, idParam, ok, pageMeta, params, query } from "../../lib/http";
 import { q } from "../../lib/qty";
@@ -88,16 +89,30 @@ export function dieCutRoutes(deps: Deps) {
   const VIEW = requirePermission("planning.master.view");
   const MANAGE = requirePermission("planning.master.manage");
 
+  /** Separate filters of the list (web: config/list-filters.ts). */
+  const columns = columnFilters<Prisma.DieCutWhereInput>(db, {
+    code: by.text((c) => ({ code: c })),
+    description: by.text((c) => ({ description: c })),
+    shape: by.choice(["RECTANGLE", "ROUNDED_RECTANGLE", "CIRCLE", "OVAL", "SPECIAL"], (shape) => ({ shape })),
+    across: by.number((r) => ({ across: r }), true),
+    around: by.number((r) => ({ around: r }), true),
+    repeat: by.number((r) => ({ repeatMm: r })),
+    teeth: by.number((r) => ({ gearTeeth: r }), true),
+    location: by.text((c) => ({ location: c })),
+    // A retired die shows Inactive, not its condition.
+    condition: by.choice(["GOOD", "WORN", "DAMAGED"], (condition) => ({ condition, status: "ACTIVE" })),
+  });
   r.get("/", VIEW, async (req, res) => {
     const f = query(req, listSchema);
     const near = (v: number) => ({ gte: v - 0.5, lte: v + 0.5 });
-    const where: Prisma.DieCutWhereInput = {
+    const base: Prisma.DieCutWhereInput = {
       ...(f.status ? { status: f.status } : {}),
       ...(f.dieType ? { dieType: f.dieType } : {}),
       ...(f.width ? { labelWidthMm: near(f.width) } : {}),
       ...(f.height ? { labelHeightMm: near(f.height) } : {}),
       ...(f.q ? { OR: [{ code: { contains: f.q } }, { description: { contains: f.q } }, { location: { contains: f.q } }] } : {}),
     };
+    const where: Prisma.DieCutWhereInput = { AND: [base, ...(await columns(req))] };
     const [total, rows] = await Promise.all([
       db.dieCut.count({ where }),
       db.dieCut.findMany({ where, orderBy: { code: "asc" }, skip: (f.page - 1) * f.pageSize, take: f.pageSize }),

@@ -201,7 +201,7 @@ export interface ReadyLot {
   releasedQty: string;
   labelledQty: string;
   remainingQty: string;
-  /** From the Master Card (labels per roll × rolls per carton); null = not on the card. */
+  /** From the Master Card (labels per roll × rolls per carton), shown as a hint, never filled in; null = not on the card. */
   suggestedPerCarton?: string | null;
 }
 

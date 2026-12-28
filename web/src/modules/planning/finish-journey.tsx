@@ -191,7 +191,7 @@ export function FinishOrderJourney({ pjoId }: { pjoId?: string } = {}) {
           ) : (
             <ul className="space-y-3">
               {myReady.map((r) => {
-                const v = label[r.id] ?? { templateId: templates.data?.[0]?.id ?? "", perCarton: "", destination: null };
+                const v = label[r.id] ?? { templateId: templates.data?.[0]?.id ?? "", perCarton: r.remainingQty, destination: null };
                 return (
                   <li key={r.id} className="rounded-md border border-line p-3 text-sm">
                     <p className="mb-2">

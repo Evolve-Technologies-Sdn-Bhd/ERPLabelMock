@@ -42,7 +42,7 @@ export interface DownMachine {
   breakdown: { id: string; breakdownNo: string; reason: string; status: string } | null;
   expectedReadyAt: string | null;
   estimatePassed: boolean;
-  stuck: { workOrderId: string; woNo: string; woProcessId: string; process: string; made: string; left: string; uom: string; waitEnd: string | null; best: { machineId: string; code: string; end: string; move: boolean } | null; changePending: boolean }[];
+  stuck: { workOrderId: string; woNo: string; woProcessId: string; process: string; made: string; left: string; uom: string; waitEnd: string | null; best: { machineId: string; code: string; end: string; move: boolean } | null; started: boolean; changePending: boolean }[];
   waiting: { workOrderId: string; woNo: string; woProcessId: string; process: string }[];
 }
 interface Delivery {

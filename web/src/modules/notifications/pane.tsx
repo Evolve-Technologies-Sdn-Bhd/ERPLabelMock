@@ -28,7 +28,7 @@ const AREAS: Record<Area, string> = { MACHINES: "Machines", SCHEDULE: "Schedule"
 /** The notification without its desktop buttons, for the handheld. */
 const plainReason = (n: Notification) =>
   n.detail?.kind === "down"
-    ? `${n.detail.down.status === "BREAKDOWN" ? "Broken down" : "Not available"}${n.detail.down.stuck.length ? `; stopped: ${n.detail.down.stuck.map((s) => s.woNo).join(", ")}` : ""}.`
+    ? `${n.detail.down.status === "BREAKDOWN" ? "Broken down" : "Not available"}${n.detail.down.stuck.length ? `; jobs waiting: ${n.detail.down.stuck.map((s) => s.woNo).join(", ")}` : ""}.`
     : n.detail?.kind === "cut"
       ? `${n.detail.cut.woNo} makes way for ${n.detail.cut.urgentWoNo} on ${n.detail.cut.machine.code}.`
       : n.reason;

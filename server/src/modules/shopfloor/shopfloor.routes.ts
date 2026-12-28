@@ -194,7 +194,7 @@ export function shopfloorRoutes(deps: Deps) {
         /** Position in the applied schedule on this machine (null = not planned here). */
         plan: plan.get(wo.id) ?? null,
         /** Moved here by a machine change. */
-        moved: e.step.assignedMachineId === id && !plan.has(wo.id),
+        moved: e.step.assignedMachineId === id && !plan.has(wo.id) && (await db.machineChange.count({ where: { woProcessId: e.step.id, toMachineId: id, status: "APPROVED" } })) > 0,
         /** Its material has to be issued before Check In. */
         issueFirst: !!e.issueFirst,
       });

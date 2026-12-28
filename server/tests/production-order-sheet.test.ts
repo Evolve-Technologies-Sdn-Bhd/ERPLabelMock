@@ -52,8 +52,8 @@ describe("Production Order sheet", () => {
     });
     expect(draft.salesOrderRef).toBeTruthy();
     expect(draft.requiredDate).toMatch(/^2027-01-20/);
-    // One barcode: the number the job gets at release. 1,500 x 0.00012 = 0.18 roll, rounded up to 0.2.
-    const job = { woNo: pjo.pjoNo, quantity: "1500", steps: [{ seq: 1, process: "Printing", machines: ["D1"] }, { seq: 2, process: "Diecut", machines: [] }], materials: [{ materialCode: "PPWTC250", description: "PP pearl white", uom: "ROLL", required: "0.2" }] };
+    // The die cut has no machine ticked: the order is assigned to the only one that can do it. One barcode: the number the job gets at release. 1,500 x 0.00012 = 0.18 roll, rounded up to 0.2.
+    const job = { woNo: pjo.pjoNo, quantity: "1500", steps: [{ seq: 1, process: "Printing", machines: ["D1"] }, { seq: 2, process: "Diecut", machines: ["D1"] }], materials: [{ materialCode: "PPWTC250", description: "PP pearl white", uom: "ROLL", required: "0.2" }] };
     expect(draft.sheets).toHaveLength(1);
     expect(draft.sheets[0]).toMatchObject(job);
     await admin.post(`/planning/production-job-orders/${pjo.id}/release`, {}).expect(200);

@@ -7,7 +7,7 @@ import { D, maxQ, q } from "../../lib/qty";
 import type { AuthUser, RequestContext } from "../../middleware/context";
 import { recordAudit } from "../audit/audit.service";
 import type { CardSpec } from "../bom/product.service";
-import { cardCategoryId } from "../shopfloor/machine-lock";
+import { cardMachines } from "../shopfloor/machine-lock";
 import { dieKey, dieSpec } from "../bom/qpa";
 import { openInterruptions } from "../shopfloor/cut-queue.service";
 import { requestMachineChange } from "../shopfloor/session.service";
@@ -98,7 +98,7 @@ const SCHEDULE_WO = {
   pjo: { select: { requiredDate: true, masterCardRevision: { select: { spec: true, routine: { select: { steps: true } } } } } },
 } satisfies Prisma.WorkOrderInclude;
 type ScheduleWoRow = Prisma.WorkOrderGetPayload<{ include: typeof SCHEDULE_WO }>;
-type ScheduleProcess = Pick<ScheduleWoRow["processes"][number], "id" | "seq" | "processId" | "status" | "goodQty" | "rejectQty" | "extraAllowedQty" | "allowSplit" | "allowPartialTransfer" | "assignedMachineId" | "process">;
+type ScheduleProcess = Pick<ScheduleWoRow["processes"][number], "id" | "seq" | "processId" | "status" | "goodQty" | "rejectQty" | "extraAllowedQty" | "allowSplit" | "allowPartialTransfer" | "assignedMachineId" | "startedAt" | "process">;
 /** A Job Order for the scheduler; an estimate passes orders that are not released yet as these. */
 export type ScheduleWo = Pick<ScheduleWoRow, "id" | "woNo" | "priority" | "releasedAt" | "uom" | "quantity" | "sessions" | "pjo"> & { processes: ScheduleProcess[] };
 
@@ -154,9 +154,9 @@ export async function loadScheduleInput(db: Db, now: Date, opts: RunOptions, urg
       : null;
     const left = expectedOutput(w, w.processes);
     const running = (id: string) => w.sessions.filter((s) => s.woProcessId === id).map((s) => s.machineId);
-    const categoryOf = (seq: number, processId: string) => {
-      const id = cardCategoryId(w.pjo.masterCardRevision, seq, processId);
-      return id ? { id, code: categoryCode.get(id) ?? "?" } : null;
+    const onCardOf = (seq: number, processId: string) => {
+      const { categoryId: id, machineIds } = cardMachines(w.pjo.masterCardRevision, seq, processId);
+      return { machineIds, category: id ? { id, code: categoryCode.get(id) ?? "?" } : null };
     };
     return {
       workOrderId: w.id,
@@ -180,7 +180,8 @@ export async function loadScheduleInput(db: Db, now: Date, opts: RunOptions, urg
         allowSplit: p.allowSplit,
         allowPartialTransfer: p.allowPartialTransfer,
         assignedMachineId: p.assignedMachineId,
-        category: categoryOf(p.seq, p.processId),
+        locked: !!p.assignedMachineId && !p.startedAt,
+        ...onCardOf(p.seq, p.processId),
       })),
     };
   });
@@ -260,10 +261,10 @@ export const solve = (input: LoadedInput & { stay?: boolean }, now: Date, urgent
   });
 /**
  * Machines a planner may move a step to with a cut queue (user request
- * 2026-12-24): in the Master Card's category, working now and with a speed for
+ * 2026-12-24): one the Master Card allows, working now and with a speed for
  * the process. Another category needs Change Machine on the shop floor.
  */
-export const moveTargets = (machines: MachineInput[], step: Pick<StepInput, "processId" | "category">) => machinesFor(machines, step).filter((m) => !m.availableFrom && m.rates.has(step.processId));
+export const moveTargets = (machines: MachineInput[], step: Pick<StepInput, "processId" | "category" | "machineIds">) => machinesFor(machines, step).filter((m) => !m.availableFrom && m.rates.has(step.processId));
 
 const APPROVE_CHANGE = "shopfloor.machine.change.approve";
 /** Kept in the summary of an urgent draft; applying it makes the machine change. */
@@ -282,7 +283,7 @@ async function planMove(tx: Prisma.TransactionClient, user: AuthUser, input: Loa
   if (step.completed) throw errors.rule("PROCESS_COMPLETED", "This process is already completed.");
   if (step.runningMachineId) throw errors.rule("SESSION_RUNNING", "This process is running. Check Out with type Machine Change instead.");
   const to = moveTargets(input.machines, step).find((m) => m.id === move.machineId);
-  if (!to) throw errors.rule("MACHINE_NOT_POSSIBLE", `${input.machineRows.find((m) => m.id === move.machineId)?.code ?? "This machine"} can't take ${step.processName}: it must be working, have a speed for the process${step.category ? ` and be in machine category ${step.category.code} of the Master Card` : ""}.`);
+  if (!to) throw errors.rule("MACHINE_NOT_POSSIBLE", `${input.machineRows.find((m) => m.id === move.machineId)?.code ?? "This machine"} can't take ${step.processName}: it must be working, have a speed for the process${step.machineIds?.length ? " and be ticked on the Master Card" : step.category ? ` and be in machine category ${step.category.code} of the Master Card` : ""}.`);
   if (await tx.machineChange.count({ where: { woProcessId: step.woProcessId, status: "PENDING" } })) throw errors.rule("CHANGE_PENDING", "A machine change for this process is already waiting for approval.");
   step.assignedMachineId = to.id;
   input.kept = input.kept.filter((k) => k.woProcessId !== step.woProcessId);

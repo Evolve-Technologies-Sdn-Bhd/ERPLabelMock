@@ -708,6 +708,7 @@ model Process {
   categories        MachineCategoryProcess[]
   routineSteps      RoutineStep[]
   woProcesses       WorkOrderProcess[]
+  pjoMachines       PjoMachine[]
   machineRates      MachineProcessRate[]
   setupTemplate     InspectionTemplate?      @relation("ProcessSetup", fields: [setupTemplateId], references: [id], onDelete: Restrict)
   parameterTemplate InspectionTemplate?      @relation("ProcessParameters", fields: [parameterTemplateId], references: [id], onDelete: Restrict)
@@ -790,6 +791,7 @@ model Machine {
   interruptions      QueueInterruption[]  @relation("InterruptedMachine")
   resumptions        QueueInterruption[]  @relation("ResumeMachine")
   downtimes          MachineDowntime[]
+  pjoMachines        PjoMachine[]
   processInspections ProcessInspection[]
   maintenancePlans   MaintenancePlan[]
   maintenanceOrders  MaintenanceOrder[]
@@ -1034,6 +1036,7 @@ model ProductionJobOrder {
   masterCardRevision   MasterCardRevision?   @relation(fields: [masterCardRevisionId], references: [id], onDelete: Restrict)
 
   workOrders     WorkOrder[]
+  machines       PjoMachine[]
   sampleRound    SampleRound?
   salesOrderLine SalesOrderLine?
   deliveryOrders DeliveryOrder[]
@@ -1041,6 +1044,24 @@ model ProductionJobOrder {
   @@index([status, requiredDate])
   @@index([bomId])
   @@map("production_job_orders")
+}
+
+/// Machine of a process of an order that is not released yet: worked out with
+/// the estimate, or chosen by the planner. Release confirms it on the job.
+model PjoMachine {
+  id         String             @id @default(uuid()) @db.Char(36)
+  pjoId      String             @map("pjo_id") @db.Char(36)
+  seq        Int
+  processId  String             @map("process_id") @db.Char(36)
+  machineId  String             @map("machine_id") @db.Char(36)
+  /// Planner who chose it; null = automatic, worked out again with every estimate.
+  chosenById String?            @map("chosen_by") @db.Char(36)
+  pjo        ProductionJobOrder @relation(fields: [pjoId], references: [id], onDelete: Restrict)
+  process    Process            @relation(fields: [processId], references: [id], onDelete: Restrict)
+  machine    Machine            @relation(fields: [machineId], references: [id], onDelete: Restrict)
+
+  @@unique([pjoId, seq])
+  @@map("pjo_machines")
 }
 
 /// TBS "Job Order" = the Work Order: the primary production reference. Its

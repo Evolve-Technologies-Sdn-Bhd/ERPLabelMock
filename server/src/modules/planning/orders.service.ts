@@ -10,6 +10,7 @@ import { cardSnapshot, sampleCardSnapshot } from "../bom/product.service";
 import { rejectHold } from "../shopfloor/reject-limit";
 import { recomputeMachine, resumedStatus } from "../shopfloor/state";
 import { releaseMrs } from "../wms/stock.service";
+import { confirmMachines, type MachineChoice } from "./machine-assignment";
 import { autoMrs } from "./material.service";
 import { nextPjoNo } from "./order-no";
 import { checkReasonId } from "./reasons";
@@ -140,6 +141,8 @@ export async function updatePjo(tx: Tx, a: Actor, id: string, input: Partial<Pjo
     }
     const frozen = await freezeFor(tx, input.bomId);
     Object.assign(data, { bomId: input.bomId, ...frozen.data });
+    // Another label, another route: its machines are worked out again.
+    await tx.pjoMachine.deleteMany({ where: { pjoId: id } });
   }
   if (input.orderQty !== undefined) {
     const allocated = await allocatedQty(tx, id);
@@ -161,9 +164,11 @@ export async function updatePjo(tx: Tx, a: Actor, id: string, input: Partial<Pjo
  * order is one job (user request 2026-12-23): its work order, with the PJO
  * number and the full quantity, is made and released with it. `route` is only
  * needed when the Master Card has no routine. Its MRS is made and requested from
- * the WMS at the same time (a sample round makes its own).
+ * the WMS at the same time (a sample round makes its own). The machine of each
+ * process is confirmed (user request 2026-12-28): from then on a plan never moves
+ * it, only a machine change does.
  */
-export async function releasePjo(tx: Tx, a: Actor, id: string, now: Date, route: RouteInput = {}) {
+export async function releasePjo(tx: Tx, a: Actor, id: string, now: Date, { machines, ...route }: RouteInput & { machines?: MachineChoice[] } = {}) {
   const pjo = await lockPjo(tx, id);
   if (pjo.status !== "DRAFT") throw errors.rule("PJO_NOT_DRAFT", "Only draft Production Job Orders can be released.");
   const frozen = await freezeFor(tx, pjo.bomId, pjo.kind === "SAMPLE" ? pjo.masterCardRevisionId : null);
@@ -177,6 +182,7 @@ export async function releasePjo(tx: Tx, a: Actor, id: string, now: Date, route:
   });
   if (!pjo.splitJobs) {
     const wo = await createSingleJob(tx, a, updated, route, now);
+    await confirmMachines(tx, a, wo, machines ?? []);
     if (pjo.kind !== "SAMPLE") await autoMrs(tx, a, wo.id, `Made at the release of ${pjo.pjoNo}`, now);
   }
   return updated;

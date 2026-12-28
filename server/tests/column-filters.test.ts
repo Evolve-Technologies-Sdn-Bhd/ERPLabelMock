@@ -70,7 +70,8 @@ describe("column filters", () => {
       expect(r.body.meta.total).toBe(r.body.data.length);
       return r.body.data.map((x: Record<string, string>) => x[key]).sort();
     };
-    const today = dayKey(t.clock.now());
+    // `updated_at` is written with the real time, not the clock of the test.
+    const today = dayKey(new Date());
 
     await admin.post("/materials", { code: "PP-80", description: "PP white", uom: "M2", supplierName: "Avery" }).expect(201);
     await admin.post("/materials", { code: "PP-50", description: "PP clear", uom: "M2", supplierName: "UPM" }).expect(201);

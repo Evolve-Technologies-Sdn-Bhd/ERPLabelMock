@@ -288,7 +288,8 @@ function OldOutputTabs({ children }: { children: ReactNode }) {
   const next = new URLSearchParams(useLocation().search);
   const page = OLD_OUTPUT_TABS[next.get("tab") ?? ""];
   if (!page) return children;
-  next.delete("tab");
+  // Stops are a tab of Machine Downtime again.
+  if (next.get("tab") !== "stops") next.delete("tab");
   return <Navigate to={{ pathname: `/shopfloor/${page}`, search: next.toString() }} replace />;
 }
 

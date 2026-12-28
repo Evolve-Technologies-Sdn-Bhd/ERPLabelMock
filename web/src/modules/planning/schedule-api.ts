@@ -136,6 +136,7 @@ export interface JobImpact {
   woNo: string;
   priority: Priority;
   requiredDate: string | null;
+  /** Finish expected now without this run. */
   before: string | null;
   after: string | null;
   shiftMinutes: number | null;
@@ -157,7 +158,7 @@ export interface RunSummary {
   basedOnRunId: string | null;
   impact?: JobImpact[];
   /** The step goes to this machine and stays there. */
-  move?: { woProcessId: string; process: string; machineId: string; machineCode: string };
+  move?: { woProcessId: string; process: string; machineId: string; machineCode: string; minutes?: number | null; from?: { machineCode: string; minutes: number | null } | null };
   /** Made and applied by the system (material arrived or was taken away). */
   automatic?: boolean;
 }
@@ -239,6 +240,8 @@ export interface ScheduleBoard {
   /** Times machines were down. Open without `to` = not known when it is back. */
   downtime: { machineId: string; reason: string; from: string; to: string | null; open: boolean; estimated: boolean }[];
   run: ScheduleRun | null;
+  /** Job Orders expected late now (not when the plan was made). */
+  late: string[];
   drafts: { id: string; runNo: string; kind: RunKind; createdAt: string }[];
   interruptions: BoardInterruption[];
 }

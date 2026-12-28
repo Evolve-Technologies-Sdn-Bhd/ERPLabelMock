@@ -8,11 +8,11 @@ import { useFormError } from "@/lib/use-form-error";
 import { useAuth } from "@/stores/auth";
 import { useToast } from "@/stores/toast";
 import { useUoms } from "@/modules/bom/api";
+import { formatTime } from "@/lib/utils";
 import { usePlanningMutation, type Machine } from "./api";
 import { localDay, shiftDay } from "./ops-api";
 import { hours, useCapacity, useCalendarDays, useMachineRates, useShifts, WEEKDAYS, type CapacityDay, type RatePer, type Shift, type ShiftBreak } from "./schedule-api";
 
-const timeOf = (iso: string) => new Date(iso).toLocaleTimeString("en-MY", { hour: "2-digit", minute: "2-digit", hour12: false });
 /**
  * A day's windows grouped per shift: the shift's first start and last end,
  * and the gaps between its windows (the breaks the machines stop for).
@@ -22,7 +22,7 @@ function shiftsOfDay(windows: CapacityDay["windows"]) {
   for (const w of windows) {
     const last = out[out.length - 1];
     if (last && last.code === w.shiftCode) {
-      last.gaps.push(`${timeOf(last.end)}–${timeOf(w.start)}`);
+      last.gaps.push(`${formatTime(last.end)}–${formatTime(w.start)}`);
       last.end = w.end;
     } else out.push({ code: w.shiftCode, start: w.start, end: w.end, gaps: [] });
   }
@@ -343,7 +343,7 @@ function WorkingTime({ shifts, manage }: { shifts: Shift[]; manage: boolean }) {
                 <span className="min-w-0 flex-1 text-muted">
                   {d.windows.length
                     ? shiftsOfDay(d.windows)
-                        .map((s) => `${s.code} ${timeOf(s.start)}–${timeOf(s.end)}${s.gaps.length ? ` (break ${s.gaps.join(", ")})` : ""}`)
+                        .map((s) => `${s.code} ${formatTime(s.start)}–${formatTime(s.end)}${s.gaps.length ? ` (break ${s.gaps.join(", ")})` : ""}`)
                         .join(" · ")
                     : "No shifts"}
                   {note(d.day) ? ` — ${note(d.day)}` : ""}

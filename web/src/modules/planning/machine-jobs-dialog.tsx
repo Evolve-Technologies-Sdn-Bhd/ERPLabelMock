@@ -3,10 +3,10 @@ import { useState } from "react";
 import { DataTable, SearchInput, type Column } from "@/components/common";
 import { StatusBadge } from "@/components/status";
 import { Badge, Button, Dialog, Select } from "@/components/ui";
-import { cn, formatDate, formatQty } from "@/lib/utils";
+import { cn, formatDate, formatDateTime, formatQty } from "@/lib/utils";
 import { DragLabel, useQueueDrag, type CutDrop } from "./queue-drag";
 import { useMachineJobs, type MachineJob, type ScheduleBoard } from "./schedule-api";
-import { LOOK, ms, when } from "./schedule-timeline";
+import { LOOK, ms } from "./schedule-timeline";
 
 const isOpen = (j: MachineJob) => j.stepStatus !== "COMPLETED";
 const startOf = (j: MachineJob) => j.startedAt ?? j.expectedStart ?? j.plannedStart;
@@ -62,13 +62,13 @@ export function MachineJobsDialog({ machine, onOpen, onCut, onClose }: { machine
       header: "Start",
       cell: (j) => (
         <span className="whitespace-nowrap tabular-nums">
-          {startOf(j) ? when(ms(startOf(j)!)) : "Not known"}
+          {startOf(j) ? formatDateTime(startOf(j)!) : "Not known"}
           {!j.planned && <span className="block text-xs text-muted">not in the plan</span>}
           {j.waiting && <span className="block text-xs text-danger">can't run now</span>}
         </span>
       ),
     },
-    { key: "end", header: "End", cell: (j) => <span className="whitespace-nowrap tabular-nums">{endOf(j) ? when(ms(endOf(j)!)) : "Not known"}</span> },
+    { key: "end", header: "End", cell: (j) => <span className="whitespace-nowrap tabular-nums">{endOf(j) ? formatDateTime(endOf(j)!) : "Not known"}</span> },
     {
       key: "qty",
       header: "Qty",

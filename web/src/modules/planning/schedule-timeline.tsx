@@ -3,7 +3,7 @@ import { useState, type ReactNode, type Ref } from "react";
 import { Link } from "react-router";
 import { StatusBadge } from "@/components/status";
 import { Badge, Card } from "@/components/ui";
-import { cn, formatDate, formatQty } from "@/lib/utils";
+import { cn, formatDate, formatQty, formatTime } from "@/lib/utils";
 import { DragLabel, useQueueDrag, type CutDrop } from "./queue-drag";
 import { hours, type BoardSession, type ScheduleBoard, type ScheduleOp, type Span } from "./schedule-api";
 
@@ -66,10 +66,9 @@ const HOUR = 3_600_000;
 /** Narrowest hour column with room for its "08:00", and the machine column (w-40). */
 const HOUR_PX = 37;
 const HEAD_PX = 160;
-const clock = (t: number) => new Date(t).toLocaleTimeString("en-MY", { hour: "2-digit", minute: "2-digit", hour12: false });
 /** "14:30", with the day when it isn't today. */
 export const when = (t: number) =>
-  new Date(t).toDateString() === new Date().toDateString() ? clock(t) : `${new Date(t).toLocaleDateString("en-MY", { weekday: "short", day: "2-digit", month: "short" })} ${clock(t)}`;
+  new Date(t).toDateString() === new Date().toDateString() ? formatTime(t) : `${new Date(t).toLocaleDateString("en-MY", { weekday: "short", day: "2-digit", month: "short" })} ${formatTime(t)}`;
 /** JO-2026-00035 -> "JO 35": the part that tells bars apart. */
 const shortNo = (no: string) => no.replace(/^(\w+)-\d{4}-0*(\d+)$/, "$1 $2");
 
@@ -274,7 +273,7 @@ export function Timeline({ board, onOpen, onMachine, onCut, canMove }: { board: 
               {shifts.map((s) => (
                 <div
                   key={s.day + s.code}
-                  title={[`Shift ${s.code}: ${clock(ms(s.start))} to ${clock(ms(s.end))}, ${hours(s.netMinutes)} working`, ...s.breaks.map((b) => `${b.name} ${clock(ms(b.start))} to ${clock(ms(b.end))}`)].join("\n")}
+                  title={[`Shift ${s.code}: ${formatTime(ms(s.start))} to ${formatTime(ms(s.end))}, ${hours(s.netMinutes)} working`, ...s.breaks.map((b) => `${b.name} ${formatTime(ms(b.start))} to ${formatTime(ms(b.end))}`)].join("\n")}
                   className="absolute inset-y-0 overflow-hidden rounded-sm border-[1.5px] border-edge bg-surface px-2 leading-6 whitespace-nowrap"
                   style={{ left: `${Math.max(0, pos(ms(s.start)))}%`, width: `${Math.min(100, pos(ms(s.end))) - Math.max(0, pos(ms(s.start)))}%` }}
                 >
@@ -287,7 +286,7 @@ export function Timeline({ board, onOpen, onMachine, onCut, canMove }: { board: 
                       </span>
                     );
                   })}
-                  <span className="relative font-semibold">Shift {s.code}</span> <span className="relative">{clock(ms(s.start))} to {clock(ms(s.end))}</span>
+                  <span className="relative font-semibold">Shift {s.code}</span> <span className="relative">{formatTime(ms(s.start))} to {formatTime(ms(s.end))}</span>
                 </div>
               ))}
             </div>
@@ -295,7 +294,7 @@ export function Timeline({ board, onOpen, onMachine, onCut, canMove }: { board: 
           <div className="relative ml-32 h-6 sm:ml-40 text-xs text-muted tabular-nums">
             {ticks.map((t) => (
               <span key={t} className={cn("absolute top-0 pl-1 whitespace-nowrap", new Date(t).getHours() === 0 && "font-semibold text-text")} style={{ left: `${pos(t)}%` }}>
-                {clock(t)}
+                {formatTime(t)}
               </span>
             ))}
           </div>

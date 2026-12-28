@@ -232,6 +232,8 @@ its server tests run in four parts, each with its own MySQL, so they need nothin
   the same keys in `LIST_FILTERS` (`web/src/config/list-filters.ts`), `useColumnFilters(listId)` on the page (kept in the URL).
   A list the browser has whole: `DataTable` makes them from its cells; a cell that is its own component or an input needs `Column.text`. `<Paged>`: pass `filters`.
   A new column = a new filter; figures calculated on read can't be filtered by the server. `server/tests/column-filters.test.ts`.
+- **Dates and times (2026-12-28, user request):** one format in every table column, `28 Dec 2026, 14:01` (24 hours, always with its date): `formatDateTime()`;
+  a day alone `formatDate()`, both in `web/src/lib/utils.ts`. `formatTime()` only where the day is already on screen (shift, timeline). Never format a date in a page.
 - **Paging:** the user chooses the rows per page under any table (default
   10, one choice for every table, kept in the browser; `PAGE_SIZES` in
   `web/src/lib/api.ts`). `api.list` sends it with every `page=`, so never pass a

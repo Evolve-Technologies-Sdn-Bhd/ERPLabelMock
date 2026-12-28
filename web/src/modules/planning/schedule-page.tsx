@@ -17,7 +17,7 @@ import { localDay, shiftDay } from "./ops-api";
 import { MachineJobsDialog } from "./machine-jobs-dialog";
 import type { CutDrop } from "./queue-drag";
 import { hours, REASON_LABEL, useScheduleBoard, useScheduleRun, useScheduleSettings, type ScheduleOp, type ScheduleRun, type ScheduleSettings } from "./schedule-api";
-import { moved, ms, Timeline, when } from "./schedule-timeline";
+import { moved, Timeline } from "./schedule-timeline";
 import { WipDialog } from "./wip-dialog";
 
 /**
@@ -26,7 +26,6 @@ import { WipDialog } from "./wip-dialog";
  * Every calculation is a draft the planner reviews before applying.
  */
 
-const time = (iso: string) => new Date(iso).toLocaleTimeString("en-MY", { hour: "2-digit", minute: "2-digit", hour12: false });
 const lateText = (min: number | null) => (min ? `${hours(min)} late` : null);
 const shiftText = (min: number | null) => (min === null ? "—" : min === 0 ? "No change" : `${min > 0 ? "+" : "−"}${hours(Math.abs(min))}`);
 
@@ -158,11 +157,11 @@ function opColumns(): Column<ScheduleOp>[] {
     { key: "start", header: "Start", cell: (o) => (
         <span className="whitespace-nowrap tabular-nums">
           {formatDateTime(o.plannedStart)}
-          {moved(o) && <span className="block text-xs text-muted">now expected {when(ms(o.expected!.start))}</span>}
+          {moved(o) && <span className="block text-xs text-muted">now expected {formatDateTime(o.expected!.start)}</span>}
           {o.waiting && <span className="block text-xs text-danger">can't run now</span>}
         </span>
       ) },
-    { key: "end", header: "End", hideOnMobile: true, cell: (o) => <span className="whitespace-nowrap tabular-nums">{time(o.plannedEnd)}{new Date(o.plannedEnd).toDateString() !== new Date(o.plannedStart).toDateString() ? ` (${formatDate(o.plannedEnd)})` : ""}</span> },
+    { key: "end", header: "End", hideOnMobile: true, cell: (o) => <span className="whitespace-nowrap tabular-nums">{formatDateTime(o.plannedEnd)}</span> },
     { key: "seq", header: "#", className: "w-10 tabular-nums", cell: (o) => o.seq },
     { key: "job", header: "Job Order", cell: (o) => <span className="font-medium whitespace-nowrap">{o.woNo}</span> },
     { key: "step", header: "Step", cell: (o) => `${o.stepSeq}. ${o.process}` },
@@ -408,7 +407,7 @@ export function ReviewDialog({ id, onClose, drop, discardOnLeave }: { id: string
       size="xl"
       onClose={leave}
       title={r ? `${r.kind === "URGENT_INSERT" ? "Put first" : "Replan"} ${r.runNo}` : "Schedule"}
-      description={r ? `Calculated ${formatDateTime(r.createdAt)}${r.createdByName ? ` by ${r.createdByName}` : ""} · plans to ${formatDateTime(r.horizonEnd)} · frozen until ${time(r.frozenUntil)}${r.reason ? ` · Reason: ${r.reason}` : ""}` : undefined}
+      description={r ? `Calculated ${formatDateTime(r.createdAt)}${r.createdByName ? ` by ${r.createdByName}` : ""} · plans to ${formatDateTime(r.horizonEnd)} · frozen until ${formatDateTime(r.frozenUntil)}${r.reason ? ` · Reason: ${r.reason}` : ""}` : undefined}
       footer={
         r?.status === "DRAFT" && mayDecide ? (
           <>

@@ -12,6 +12,7 @@ export const LABEL_FIELDS = {
   SHIPPING: [
     "customerName", "productName", "productCode", "customerPartNo", "customerRef", "woNo", "lotNo", "packedDate", "qty", "cartonNo",
     "pjoNo", "fatherCode", "artworkRevision", "labelDescription", "endUser", "supplierCode", "labelsPerRoll", "inspector", "labelNo",
+    "poSoNo", "deliveryAddress", "soRemark", "qcCheckedBy",
   ],
   MACHINE: ["machineCode", "machineName", "category", "processes"],
   JOB_ORDER: ["woNo", "labelDescription", "qty", "plannedDate", "customerRef", "fatherCode", "artworkRevision", "pjoNo", "priority", "route"],
@@ -22,6 +23,8 @@ export type ShippingField = (typeof LABEL_FIELDS.SHIPPING)[number];
 
 export const SCAN_FIELD: Partial<Record<LabelType, string>> = { MACHINE: "machineCode", JOB_ORDER: "woNo", ROLL: "rollNo", EPC: "epcNo" };
 
+/** STANDARD = grid of fields; FORM = the customer's boxed form, one "caption : value" line per field. */
+export const LABEL_LAYOUTS = ["STANDARD", "FORM"] as const;
 export const LABEL_SIZES = ["half", "full", "halfLarge", "fullLarge"] as const;
 
 const line = (max: number) =>
@@ -33,6 +36,7 @@ const line = (max: number) =>
     .optional()
     .transform((v) => v || null);
 export const labelOptionsSchema = z.object({
+  layout: z.enum(LABEL_LAYOUTS).default("STANDARD"),
   showLogo: z.boolean().default(false),
   showCompany: z.boolean().default(true),
   title: line(40),

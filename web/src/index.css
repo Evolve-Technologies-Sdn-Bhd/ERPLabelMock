@@ -307,6 +307,24 @@ body {
 .label-paper .label-bar p { font-size: 0.8em; font-weight: 650; letter-spacing: 0.04em; overflow-wrap: anywhere; text-align: center; }
 .label-paper [role="img"] svg { display: block; height: 100%; width: 100%; }
 .label-paper .label-foot { border-top: 0.2mm solid #000; padding-top: 0.25em; text-align: center; font-size: 0.7em; font-weight: 600; }
+/* Form label (customer's shipping label): title, one box, a "caption : value" line per field, code at the bottom left. */
+.label-form { font-family: "Times New Roman", Times, serif; font-weight: 700; }
+.label-form .label-body { gap: 0.35em; line-height: 1.2; }
+.label-form .label-form-head { display: flex; align-items: center; gap: 0.4em; padding-left: 0.35em; font-size: 1.22em; }
+.label-form .label-form-head img { height: 1.4em; width: auto; }
+.label-form .label-box { display: flex; flex: 1 0 auto; flex-direction: column; gap: 0.3em; border: 0.3mm solid #000; padding: 0.45em 0.25em 0.3em; }
+.label-form .label-rows { display: flex; flex: 1 0 auto; flex-direction: column; gap: 0.4em; }
+.label-form .label-rows > div { display: grid; grid-template-columns: 29% 3% minmax(0, 1fr); flex-shrink: 0; }
+.label-form .label-rows > .label-two { min-height: 2.4em; }
+.label-form .label-rows > .label-roomy { flex-grow: 1; min-height: 2.4em; }
+.label-form .label-rows dt { padding-right: 0.5em; }
+/* White space a scanner needs between the QR code and the box. */
+.label-form .label-form-code { padding: 1mm 0 1.5mm 1.5mm; }
+.label-form dt, .label-form dd { font-size: 1em; font-weight: 700; }
+.label-form .label-large dd { font-size: 1.5em; font-weight: 700; letter-spacing: 0; }
+.label-form .label-form-foot { display: grid; grid-template-columns: 32% minmax(0, 1fr); flex-shrink: 0; }
+.label-form .label-form-foot dl { font-size: 0.88em; line-height: 1.1; }
+.label-form .label-form-foot dt, .label-form .label-form-foot dd { display: inline; }
 @media print {
   .print-docs .label-paper { box-shadow: none; margin: 0; break-after: page; }
 }

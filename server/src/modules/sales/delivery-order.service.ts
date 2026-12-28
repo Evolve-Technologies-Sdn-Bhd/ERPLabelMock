@@ -77,6 +77,26 @@ async function draftFor(tx: Tx, a: Actor, lot: Lot, now: Date) {
   return x;
 }
 
+/**
+ * Delivery address for a carton label: of the open draft delivery order it goes on, else of the
+ * customer on the sales order, else of the Master Card's customer. Null when none is kept.
+ */
+export async function deliveryAddress(tx: Tx, destination: Destination, pjoId: string, card: { code?: string | null; name?: string | null }) {
+  const line = await tx.salesOrderLine.findUnique({ where: { pjoId }, select: { salesOrder: { select: { id: true, customer: { select: { address: true } } } } } });
+  const so = line?.salesOrder;
+  if (destination === "DELIVERY") {
+    const open = await tx.deliveryOrder.findFirst({ where: { ...(so ? { salesOrderId: so.id } : { pjoId }), status: "DRAFT" }, orderBy: { createdAt: "asc" }, select: { address: true } });
+    if (open) return open.address;
+  }
+  if (so) return so.customer?.address ?? null;
+  const c = card.code
+    ? await tx.customer.findUnique({ where: { code: card.code.toUpperCase() }, select: { address: true } })
+    : card.name
+      ? await tx.customer.findFirst({ where: { name: card.name }, select: { address: true } })
+      : null;
+  return c?.address ?? null;
+}
+
 /** Sends new cartons where the user chose. Returns the delivery order they are on, or null for stock. */
 export async function sendCartons(tx: Tx, a: Actor, destination: Destination, lot: Lot, cartons: Carton[], now: Date) {
   const source = { type: "qc_inspection", id: lot.id, ref: lot.inspNo };

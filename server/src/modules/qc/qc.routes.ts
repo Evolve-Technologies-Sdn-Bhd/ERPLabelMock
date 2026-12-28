@@ -6,6 +6,7 @@ import type { Deps } from "../../deps";
 import { by, columnFilters } from "../../lib/column-filter";
 import { errors } from "../../lib/errors";
 import { body, idParam, ok, pageMeta, params, query } from "../../lib/http";
+import { dayKey } from "../../lib/day";
 import { nextNumber } from "../../lib/numbering";
 import { D, isQtyInput, q } from "../../lib/qty";
 import { requireAnyPermission, requirePermission } from "../../middleware/auth";
@@ -15,7 +16,7 @@ import { text } from "../masterdata/fields";
 import type { Actor } from "../planning/orders.service";
 import { idempotentIf, optionalTxnId, SHOPFLOOR_TX } from "../shopfloor/session.service";
 import * as svc from "./inspection.service";
-import { sendCartons, takeBack } from "../sales/delivery-order.service";
+import { deliveryAddress, sendCartons, takeBack } from "../sales/delivery-order.service";
 import { LABEL_FIELDS, type ShippingField } from "./label-fields";
 import { checkUoms } from "../masterdata/references.routes";
 import { codeContains, BOM_CODE, partCodeOf } from "../bom/art-no";
@@ -369,7 +370,7 @@ export function qcRoutes(deps: Deps) {
         where: { id: input.inspectionId },
         include: {
           labels: { where: { status: "ACTIVE" }, select: { qty: true } },
-          workOrder: { include: { pjo: { include: { bom: { select: BOM_CODE }, artworkRevision: { select: { labelDescription: true, revisionNo: true } }, product: { select: { productCode: true, name: true, customerName: true, customerPartNo: true } }, masterCardRevision: { select: { spec: true } } } } } },
+          workOrder: { include: { pjo: { include: { bom: { select: BOM_CODE }, artworkRevision: { select: { labelDescription: true, revisionNo: true } }, product: { select: { productCode: true, name: true, customerName: true, customerPartNo: true } }, masterCardRevision: { select: { spec: true } }, salesOrderLine: { select: { id: true } } } } } },
         },
       });
       if (!insp || insp.type !== "OQC") throw errors.validation([{ path: "inspectionId", message: "Choose an OQC lot" }]);
@@ -386,9 +387,12 @@ export function qcRoutes(deps: Deps) {
       if (cartons > 500) throw errors.validation([{ path: "qtyPerCarton", message: `That makes ${cartons} labels; at most 500 at a time` }]);
       const wo = insp.workOrder!;
       const pjo = wo.pjo;
-      const spec = (pjo.masterCardRevision?.spec ?? {}) as { endUser?: string | null; supplierCode?: string | null; labelsPerRoll?: number | null; customerPartCode?: string | null };
+      const spec = (pjo.masterCardRevision?.spec ?? {}) as { endUser?: string | null; supplierCode?: string | null; labelsPerRoll?: number | null; customerPartCode?: string | null; customerCode?: string | null };
       // A sample order keeps the customer name in customerRef and the request no. in productRef.
       const sample = pjo.kind === "SAMPLE";
+      const checker = insp.checkedOutById ? await tx.user.findUnique({ where: { id: insp.checkedOutById }, select: { employeeNo: true, fullName: true } }) : null;
+      // Same PO no. as the Production Order sheet: an order by hand may keep it in customerRef.
+      const poNo = pjo.customerPoRef ?? (pjo.salesOrderLine || sample ? null : pjo.customerRef);
       const company = await tx.documentSetting.findUnique({ where: { id: "company" }, select: { companyName: true } });
       const base: Partial<Record<ShippingField, string | null>> = {
         customerName: pjo.product?.customerName ?? (sample ? pjo.customerRef : null),
@@ -405,7 +409,12 @@ export function qcRoutes(deps: Deps) {
         pjoNo: pjo.pjoNo,
         woNo: wo.woNo,
         lotNo: insp.inspNo,
-        packedDate: now.toISOString().slice(0, 10),
+        packedDate: dayKey(now),
+        poSoNo: poNo || pjo.salesOrderRef ? `${poNo || "-"} / ${pjo.salesOrderRef || "-"}` : null,
+        deliveryAddress: await deliveryAddress(tx, input.destination, pjo.id, { code: spec.customerCode, name: pjo.product?.customerName }),
+        soRemark: pjo.soItemRemark,
+        // Who checked the lot out of OQC, by employee no.; nobody for a skipped lot.
+        qcCheckedBy: insp.status === "SKIPPED" ? null : (checker?.employeeNo ?? checker?.fullName ?? null),
         // Nobody inspected a skipped lot: no name on the label.
         inspector: insp.status === "SKIPPED" ? null : user.fullName,
       };

@@ -20,9 +20,21 @@ export const LABEL_SIZES: [LabelSize, string][] = [
   ["fullLarge", "Full, large"],
 ];
 
+/** STANDARD = grid of fields; FORM = boxed form, one "caption : value" line per field. */
+export type LabelLayout = "STANDARD" | "FORM";
+/** On a form label the size decides the place. */
+export const FORM_SIZES: [LabelSize, string][] = [
+  ["full", "Own line"],
+  ["fullLarge", "Own line, large"],
+  ["half", "Small, at the bottom"],
+];
+export const formSize = (s: LabelSize): LabelSize => (s === "halfLarge" ? "fullLarge" : s);
+
 export type BarcodeKind = "CODE128" | "QR" | "NONE";
 
 export interface LabelOptions {
+  /** Missing on templates and labels from before 2026-12-28 = STANDARD. */
+  layout?: LabelLayout;
   showLogo: boolean;
   showCompany: boolean;
   title: string | null;
@@ -57,6 +69,10 @@ export const LABEL_FIELDS: Record<LabelType, FieldDef[]> = {
     ["labelsPerRoll", "Labels per roll", "1000"],
     ["inspector", "Inspector", "QC Inspector"],
     ["labelNo", "Label no.", "LBL-2026-0000001"],
+    ["poSoNo", "PO no. / SO no.", "PO-4471 / SO2600016182", "full"],
+    ["deliveryAddress", "Delivery address", "Lot 12, Jalan Perusahaan 3, 48000 Rawang, Selangor", "full"],
+    ["soRemark", "SO remark", "Urgent"],
+    ["qcCheckedBy", "QC checked by", "ZK287"],
   ],
   MACHINE: [
     ["machineCode", "Machine", "FP-01", "fullLarge"],
@@ -109,7 +125,7 @@ export const SCAN_FIELD: Partial<Record<LabelType, string>> = { MACHINE: "machin
 export const DEFAULT_OPTIONS: LabelOptions = { showLogo: false, showCompany: true, title: null, footer: null, hideEmpty: true, barcodeText: true, fields: {} };
 
 export const SIZE_PRESETS: Record<LabelType, [number, number][]> = {
-  SHIPPING: [[100, 75], [100, 50], [100, 150], [70, 50]],
+  SHIPPING: [[100, 100], [100, 75], [100, 50], [100, 150], [70, 50]],
   MACHINE: [[100, 75], [100, 50], [70, 50]],
   JOB_ORDER: [[100, 75], [100, 100], [100, 150]],
   ROLL: [[100, 75], [100, 50], [70, 50]],

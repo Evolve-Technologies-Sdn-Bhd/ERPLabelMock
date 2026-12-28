@@ -9,6 +9,9 @@ import { recordAudit } from "../audit/audit.service";
 import { missingForGrant } from "../access/access.service";
 import { ADMIN_ROLE_CODE, PERMISSION_KEYS, PERMISSIONS } from "../access/catalog";
 
+/** As the role editor shows them, never the key. */
+const permissionNames = (keys: string[]) => PERMISSIONS.filter((p) => keys.includes(p.key)).map((p) => `${p.area}: ${p.description}`).join(", ");
+
 const permissionList = z
   .array(z.string())
   .max(PERMISSIONS.length)
@@ -51,7 +54,7 @@ export function roleRoutes(deps: Deps) {
     return {
       ...rest,
       userCount: _count.users,
-      permissions: role.code === ADMIN_ROLE_CODE ? PERMISSIONS.map((p) => p.key) : permissions.map((p) => p.permissionKey).sort(),
+      permissions: role.code === ADMIN_ROLE_CODE ? PERMISSIONS.map((p) => p.key) : permissions.map((p) => p.permissionKey).filter((k) => PERMISSION_KEYS.has(k)).sort(),
     };
   };
 
@@ -63,7 +66,7 @@ export function roleRoutes(deps: Deps) {
   r.get("/", requirePermission("system.roles.view"), async (_req, res) => {
     const roles = await db.role.findMany({
       orderBy: [{ isSystem: "desc" }, { name: "asc" }],
-      include: { _count: { select: { users: true, permissions: true } } },
+      include: { _count: { select: { users: true, permissions: { where: { permissionKey: { in: [...PERMISSION_KEYS] } } } } } },
     });
     res.json(
       ok(
@@ -85,7 +88,7 @@ export function roleRoutes(deps: Deps) {
     const actor = requireUser(req);
     const input = body(req, createSchema);
     const missing = missingForGrant(actor.permissions, input.permissions);
-    if (missing.length) throw errors.forbidden(`You can't grant permissions you don't hold: ${missing.join(", ")}`);
+    if (missing.length) throw errors.forbidden(`You can't grant permissions you don't hold: ${permissionNames(missing)}`);
     const role = await db.$transaction(async (tx) => {
       const created = await tx.role.create({
         data: {
@@ -120,14 +123,15 @@ export function roleRoutes(deps: Deps) {
       if (isAdminRole && input.isActive === false) {
         throw errors.rule("ADMIN_ROLE_FIXED", "The Administrator role can't be deactivated.");
       }
-      const previousKeys = before.permissions.map((p) => p.permissionKey).sort();
+      // Rows of a key that left the catalog are not shown and stay as they are.
+      const previousKeys = before.permissions.map((p) => p.permissionKey).filter((k) => PERMISSION_KEYS.has(k)).sort();
       let added: string[] = [];
       let removed: string[] = [];
       if (input.permissions) {
         added = input.permissions.filter((k) => !previousKeys.includes(k));
         removed = previousKeys.filter((k) => !input.permissions!.includes(k));
         const missing = missingForGrant(actor.permissions, added);
-        if (missing.length) throw errors.forbidden(`You can't grant permissions you don't hold: ${missing.join(", ")}`);
+        if (missing.length) throw errors.forbidden(`You can't grant permissions you don't hold: ${permissionNames(missing)}`);
         if (removed.length) await tx.rolePermission.deleteMany({ where: { roleId: id, permissionKey: { in: removed } } });
         if (added.length) await tx.rolePermission.createMany({ data: added.map((permissionKey) => ({ roleId: id, permissionKey })) });
       }

@@ -136,7 +136,7 @@ Codes are immutable; rows are deactivated, never deleted. Text already stored on
 | `schedule_settings` | One row (`default`): days ahead, frozen window and QC and packing hours used by every schedule calculation. No row yet = the figures of the applied run, else 14 / 0 / 0 |
 | `schedule_entries` | Retired with Pre-Plan (2026-11-23), kept for history; no code reads or writes it. Was: Job Order step on a machine for a day, with sequence and planned quantity (unique step / machine / day) |
 | `reason_codes` | Reasons per movement type (additional issue, reject, scrap); code immutable |
-| `material_requisitions` | MRS per Job Order: number, status, closed when the PJO is completed |
+| `material_requisitions` | MRS per Job Order: number, status, closed when the PJO is completed. Made with a draft order: `pjo_id` set and `work_order_id` null until the release gives it the job. |
 | `mrs_lines` | MRS line from the frozen BOM revision: material snapshot, requested quantity and running totals (issued, additional, returned, rejected, scrapped). `calc_net_qty` / `calc_setup_qty` / `calc_running_qty` = need of the whole Job Order from the frozen Master Card when the MRS was raised (null = not calculated) |
 | `epc_tags` | EPC: label ID of one received unit (`epc_no` = Material Code + `serial_no`, unique per material), quantity on it and `remaining_qty` not issued, lot, supplier, WMS receipt no. (keyed in). Voided, never deleted (trigger). Movements name it in `material_transactions.epc_id` |
 | `material_transactions` | Append-only movements: issue, additional issue, return, reject, scrap (lot ref, reason, machine / process for scrap) |

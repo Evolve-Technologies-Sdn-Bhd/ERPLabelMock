@@ -46,7 +46,7 @@ async function label(materials: Record<string, number> = { "PP-80": 0.01 }) {
 /** A released order and its MRS. */
 async function order(bomId: string, orderQty = 8000, extra: object = {}) {
   const pjoId = (await planner.post("/planning/production-job-orders", { bomId, orderQty, uom: "PCS", ...extra }).expect(201)).body.data.id as string;
-  await planner.post(`/planning/production-job-orders/${pjoId}/release`, {}).expect(200);
+  await planner.post(`/planning/production-job-orders/${pjoId}/release`, { materialReason: "Material follows" }).expect(200);
   const material = (await planner.get(`/planning/production-job-orders/${pjoId}`).expect(200)).body.data.material;
   return { pjoId, mrsId: material.mrs[0]?.id as string, material };
 }

@@ -39,8 +39,8 @@ export function IssueMaterialJourney() {
   const [step, setStep] = useState<StepId>(params.get("mrs") ? "issue" : "mrs");
   const [q, setQ] = useState("");
   const [mrsId, setMrsId] = useState<string | null>(params.get("mrs"));
-  const open = useMrsList({ page: 1, pageSize: 25, q, status: "OPEN" });
-  const partly = useMrsList({ page: 1, pageSize: 25, q, status: "PARTIALLY_ISSUED" });
+  const open = useMrsList({ page: 1, pageSize: 25, q, status: "OPEN", activeJob: "1" });
+  const partly = useMrsList({ page: 1, pageSize: 25, q, status: "PARTIALLY_ISSUED", activeJob: "1" });
   const mrs = useMrs(mrsId);
   const lines = useMemo(() => (mrs.data?.lines ?? []).filter((l) => Number(l.remainingToIssue) > 0), [mrs.data]);
   const [form, setForm] = useState<Record<string, { qty: string; lot: string }>>({});
@@ -128,7 +128,7 @@ export function IssueMaterialJourney() {
               <li key={r.id}>
                 <button type="button" onClick={() => (setMrsId(r.id), setForm({}), setUnits({}), setStep("issue"))} className={`flex w-full flex-wrap items-center gap-3 px-2 py-2.5 text-left text-sm hover:bg-surface-2 ${mrsId === r.id ? "bg-primary-soft" : ""}`}>
                   <span className="font-medium">{r.mrsNo}</span>
-                  <span>{r.workOrder.woNo}</span>
+                  <span>{r.workOrder?.woNo}</span>
                   <span className="text-muted">
                     {r.pjoNo} · {r.fatherCode}
                   </span>
@@ -146,7 +146,7 @@ export function IssueMaterialJourney() {
       )}
 
       {step === "issue" && mrs.data && (
-        <Card title={`2. Issue ${mrs.data.mrsNo} · ${mrs.data.workOrder.woNo}`}>
+        <Card title={`2. Issue ${mrs.data.mrsNo} · ${mrs.data.workOrder?.woNo ?? `${mrs.data.pjo.pjoNo} (not released yet)`}`}>
           {!lines.length ? (
             <p className="text-sm text-muted">Every line is fully issued. More material goes through MRS Additional Issued (Material Movement).</p>
           ) : (

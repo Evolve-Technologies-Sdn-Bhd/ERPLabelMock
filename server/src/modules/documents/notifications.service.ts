@@ -9,6 +9,7 @@ import { interruptionView, openInterruptions } from "../shopfloor/cut-queue.serv
 import { planHours } from "../shopfloor/running-hours";
 import { parametersOutside } from "../shopfloor/setup.routes";
 import { heldLotsInProduction } from "../qc/hold-propagation";
+import { orderOfMrs } from "../wms/mrs-order";
 import { SEVERITY_RANK, type Alert } from "./dashboard.routes";
 
 /**
@@ -123,7 +124,7 @@ export async function notifications(deps: Deps, user: AuthUser, alerts: Alert[])
   if (can("shopfloor.handover.view"))
     for (const h of await db.shiftHandover.findMany({ where: { receivedAt: null }, orderBy: { givenAt: "desc" }, take: 10, include: { shift: { select: { name: true } } } }))
       out.push({ key: `sho-${h.id}`, area: "MACHINES", severity: "medium", type: "Shift handover", record: `${h.shift.name}, ${dateColumnKey(h.day)}`, reason: `${h.area ? `${h.area}: ` : ""}${h.notes.slice(0, 140)}`, at: h.givenAt, role: "Production Supervisor", action: "Read and receive it", path: "/shopfloor/shift-handover?open=1" });
-  if (can("planning.master.view"))
+  if (can("core.tooling.view"))
     for (const t of await db.printTool.findMany({ where: { status: "ACTIVE", usedImpressions: { gte: db.printTool.fields.maxImpressions } }, orderBy: { code: "asc" }, take: 20 }))
       out.push({ key: `tool-${t.id}-${t.maxImpressions}`, area: "MATERIAL", severity: "medium", type: "Print tool at its limit", record: t.code, reason: `${t.usedImpressions.toLocaleString("en-US")} of ${t.maxImpressions!.toLocaleString("en-US")} impressions used.`, at: null, role: "Pre-press", action: "Check or replace the tool", path: `/master-data/print-tool-master?q=${encodeURIComponent(t.code)}` });
   if (can("bom.approval.manage")) {
@@ -147,8 +148,8 @@ export async function notifications(deps: Deps, user: AuthUser, alerts: Alert[])
       });
   for (const [permission, wmsStatus, type, action, severity] of [["wms.stock.manage", "REQUESTED", "Material requested", "Check the stock", "medium"], ["wms.pr.manage", "SHORT", "Short of material", "Raise a purchase request", "high"]] as const)
     if (can(permission))
-      for (const m of await db.materialRequisition.findMany({ where: { wmsStatus, status: { in: ["OPEN", "PARTIALLY_ISSUED"] } }, orderBy: { createdAt: "asc" }, take: 20, select: { id: true, mrsNo: true, createdAt: true, workOrder: { select: { pjo: { select: { pjoNo: true } } } } } }))
-        out.push({ key: `wms-${m.id}-${wmsStatus}`, area: "MATERIAL", severity, type, record: m.mrsNo, reason: `For ${m.workOrder.pjo.pjoNo}.`, at: m.createdAt, role: "Material Controller", action, path: `/wms/material-request/${m.id}` });
+      for (const m of await db.materialRequisition.findMany({ where: { wmsStatus, status: { in: ["OPEN", "PARTIALLY_ISSUED"] } }, orderBy: { createdAt: "asc" }, take: 20, select: { id: true, mrsNo: true, createdAt: true, workOrder: { select: { pjo: { select: { pjoNo: true } } } }, pjo: { select: { pjoNo: true } } } }))
+        out.push({ key: `wms-${m.id}-${wmsStatus}`, area: "MATERIAL", severity, type, record: m.mrsNo, reason: `For ${orderOfMrs(m).pjoNo}.`, at: m.createdAt, role: "Material Controller", action, path: `/wms/material-request/${m.id}` });
   if (can("sales.delivery.manage"))
     for (const x of await db.deliveryOrder.findMany({ where: { status: "DRAFT", cartons: { some: {} } }, orderBy: { createdAt: "asc" }, take: 20, select: { id: true, doNo: true, customerName: true, createdAt: true, _count: { select: { cartons: true } } } }))
       out.push({ key: `do-${x.id}`, area: "ORDERS", severity: "medium", type: "Draft delivery order", record: x.doNo, reason: `${x.customerName ? `${x.customerName}: ` : ""}${x._count.cartons} carton${x._count.cartons === 1 ? "" : "s"} for direct delivery.`, at: x.createdAt, role: "Sales / Customer Service", action: "Check and issue it", path: `/sales/delivery-order/${x.id}` });

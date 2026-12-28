@@ -1025,6 +1025,8 @@ model ProductionJobOrder {
   estimatedEnd         DateTime?             @map("estimated_end") @db.DateTime(3)
   estimatedAt          DateTime?             @map("estimated_at") @db.DateTime(3)
   estimateNote         String?               @map("estimate_note") @db.VarChar(500)
+  /// Chosen by the planner at release when the material is not there yet: no plan starts it before this day.
+  startDate            DateTime?             @map("start_date") @db.Date
   createdAt            DateTime              @default(now()) @map("created_at") @db.DateTime(3)
   updatedAt            DateTime              @updatedAt @map("updated_at") @db.DateTime(3)
   createdById          String                @map("created_by") @db.Char(36)
@@ -1037,6 +1039,7 @@ model ProductionJobOrder {
 
   workOrders     WorkOrder[]
   machines       PjoMachine[]
+  requisitions   MaterialRequisition[]
   sampleRound    SampleRound?
   salesOrderLine SalesOrderLine?
   deliveryOrders DeliveryOrder[]
@@ -1634,7 +1637,10 @@ model ReasonCode {
 model MaterialRequisition {
   id          String     @id @default(uuid()) @db.Char(36)
   mrsNo       String     @unique @map("mrs_no") @db.VarChar(30)
-  workOrderId String     @map("work_order_id") @db.Char(36)
+  /// null until the order is released: the MRS is made with the draft (user request 2026-12-28).
+  workOrderId String?    @map("work_order_id") @db.Char(36)
+  /// Order whose draft it was made for; null = made for a Job Order.
+  pjoId       String?    @map("pjo_id") @db.Char(36)
   status      MrsStatus  @default(OPEN)
   remarks     String?    @db.VarChar(500)
   /// Where the request stands in the demo WMS; null = never sent there.
@@ -1644,13 +1650,15 @@ model MaterialRequisition {
   updatedAt   DateTime   @updatedAt @map("updated_at") @db.DateTime(3)
   createdById String     @map("created_by") @db.Char(36)
   updatedById String     @map("updated_by") @db.Char(36)
-  workOrder   WorkOrder  @relation(fields: [workOrderId], references: [id], onDelete: Restrict)
+  workOrder   WorkOrder? @relation(fields: [workOrderId], references: [id], onDelete: Restrict)
+  pjo         ProductionJobOrder? @relation(fields: [pjoId], references: [id], onDelete: Restrict)
 
   lines            MrsLine[]
   transactions     MaterialTransaction[]
   purchaseRequests PurchaseRequest[]
 
   @@index([workOrderId])
+  @@index([pjoId])
   @@index([status])
   @@index([wmsStatus])
   @@map("material_requisitions")

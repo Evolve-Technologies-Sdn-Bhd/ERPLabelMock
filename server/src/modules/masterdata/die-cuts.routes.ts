@@ -86,8 +86,8 @@ function checkDie(d: { dieType: string; shape: string; labelWidthMm: string | nu
 export function dieCutRoutes(deps: Deps) {
   const r = Router();
   const { db } = deps;
-  const VIEW = requirePermission("planning.master.view");
-  const MANAGE = requirePermission("planning.master.manage");
+  const VIEW = requirePermission("core.tooling.view");
+  const MANAGE = requirePermission("core.tooling.manage");
 
   /** Separate filters of the list (web: config/list-filters.ts). */
   const columns = columnFilters<Prisma.DieCutWhereInput>(db, {

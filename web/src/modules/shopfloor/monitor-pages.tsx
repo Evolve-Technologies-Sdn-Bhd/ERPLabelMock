@@ -126,7 +126,7 @@ export function MachineOutputControlPage() {
   );
 }
 
-/** Shopfloor › Machine Downtime: machines that broke down, and stops while the job stays checked in; one tab each. */
+/** Maintenance › Machine Downtime: machines that broke down, and stops while the job stays checked in; one tab each. */
 export function MachineDowntimePage() {
   const { can } = useAuth();
   const [reporting, setReporting] = useState(false);

@@ -42,7 +42,7 @@ describe("Unit of Measure", () => {
     const edited = (await admin.patch(`/master-data/uoms/${bag.id}`, { code: "SACK", name: "Bag (25 kg)" }).expect(200)).body.data;
     expect(edited).toMatchObject({ code: "BAG", name: "Bag (25 kg)" });
 
-    // Viewing is broad; maintaining needs bom.material.manage.
+    // Viewing is broad; maintaining needs core.unit.manage.
     await op.get("/master-data/uoms").expect(200);
     await op.post("/master-data/uoms", { code: "X", name: "X" }).expect(403);
     const audit = await t.db.auditLog.findMany({ where: { entityType: "uom" }, orderBy: { id: "asc" } });

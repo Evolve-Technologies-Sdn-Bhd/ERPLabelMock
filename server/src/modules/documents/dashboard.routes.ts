@@ -334,7 +334,7 @@ export function dashboardBuilder(deps: Deps) {
       const byStatus = Object.fromEntries(groups.map((g) => [g.status, g._count._all]));
       kpis.pendingMrs = (byStatus.OPEN ?? 0) + (byStatus.PARTIALLY_ISSUED ?? 0);
       const rows = waiting.map((m) => ({
-        id: m.id, mrsNo: m.mrsNo, status: m.status, createdAt: m.createdAt, woId: m.workOrder.id, woNo: m.workOrder.woNo, woStatus: m.workOrder.status,
+        id: m.id, mrsNo: m.mrsNo, status: m.status, createdAt: m.createdAt, woId: m.workOrder!.id, woNo: m.workOrder!.woNo, woStatus: m.workOrder!.status,
         lines: m.lines.length, linesOpen: m.lines.filter((l) => D(l.issuedQty).lessThan(D(l.requestedQty))).length,
       }));
       out.material = {
@@ -348,7 +348,7 @@ export function dashboardBuilder(deps: Deps) {
       for (const m of stranded) {
         const out = m.lines.reduce((acc, l) => acc.plus(lineBalances(l).onHand), ZERO);
         if (out.greaterThan(0))
-          alerts.push({ key: `mrs-cancelled-${m.id}`, severity: "medium", type: "Material out on a cancelled job", record: m.mrsNo, reason: `${m.workOrder.woNo} was cancelled; ${q(out)} of material issued on this MRS is not returned, rejected or scrapped.`, at: m.updatedAt, role: "Material Controller", action: "Return the unused material", path: `/planning/material-requisition-sheet/${m.id}` });
+          alerts.push({ key: `mrs-cancelled-${m.id}`, severity: "medium", type: "Material out on a cancelled job", record: m.mrsNo, reason: `${m.workOrder!.woNo} was cancelled; ${q(out)} of material issued on this MRS is not returned, rejected or scrapped.`, at: m.updatedAt, role: "Material Controller", action: "Return the unused material", path: `/planning/material-requisition-sheet/${m.id}` });
       }
       for (const m of rows.filter((x) => x.woStatus === "IN_PROGRESS" || x.woStatus === "PARTIALLY_COMPLETED"))
         alerts.push({ key: `mrs-${m.id}`, severity: "high", type: "Running without full material", record: m.mrsNo, reason: `${m.woNo} is in production; ${m.linesOpen} of ${m.lines} MRS line${m.lines === 1 ? "" : "s"} not fully issued.`, at: m.createdAt, role: "Material Controller", action: "Issue the remaining lines", path: `/planning/material-requisition-sheet/${m.id}` });
@@ -518,8 +518,8 @@ export function dashboardRoutes(deps: Deps) {
     if (can("planning.mrs.view"))
       jobs.push(
         db.materialRequisition
-          .findMany({ where: { mrsNo: { contains: term } }, take, orderBy: { mrsNo: "desc" }, include: { workOrder: { select: { woNo: true } } } })
-          .then((rows) => void hits.push(...rows.map((m) => ({ type: "MRS", label: m.mrsNo, detail: `${m.workOrder.woNo} · ${humanize(m.status).toLowerCase()}`, path: `/planning/material-requisition-sheet/${m.id}` })))),
+          .findMany({ where: { mrsNo: { contains: term } }, take, orderBy: { mrsNo: "desc" }, include: { workOrder: { select: { woNo: true } }, pjo: { select: { pjoNo: true } } } })
+          .then((rows) => void hits.push(...rows.map((m) => ({ type: "MRS", label: m.mrsNo, detail: `${m.workOrder?.woNo ?? m.pjo?.pjoNo} · ${humanize(m.status).toLowerCase()}`, path: `/planning/material-requisition-sheet/${m.id}` })))),
       );
     const types = (["IQC", "OQC"] as const).filter((t) => can(`qc.${t.toLowerCase()}.view`));
     if (types.length)

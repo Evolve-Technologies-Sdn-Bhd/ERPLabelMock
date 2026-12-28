@@ -56,7 +56,7 @@ describe("Production Order sheet", () => {
     const job = { woNo: pjo.pjoNo, quantity: "1500", steps: [{ seq: 1, process: "Printing", machines: ["D1"] }, { seq: 2, process: "Diecut", machines: ["D1"] }], materials: [{ materialCode: "PPWTC250", description: "PP pearl white", uom: "ROLL", required: "0.2" }] };
     expect(draft.sheets).toHaveLength(1);
     expect(draft.sheets[0]).toMatchObject(job);
-    await admin.post(`/planning/production-job-orders/${pjo.id}/release`, {}).expect(200);
+    await admin.post(`/planning/production-job-orders/${pjo.id}/release`, { materialReason: "Material follows" }).expect(200);
     const released = await sheetOf(pjo.id);
     expect(released.sheets).toHaveLength(1);
     expect(released.sheets[0]).toMatchObject({ woNo: pjo.pjoNo, quantity: "1500", materials: job.materials });

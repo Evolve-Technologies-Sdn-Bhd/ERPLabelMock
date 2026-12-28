@@ -22,7 +22,7 @@ export type Block =
   | { kind: "lines"; left: Line[]; right: Line[] }
   | { kind: "winding"; position: number | null; note: string }
   /** The route of one Job Order with its single barcode (null = a split order without Job Orders). */
-  | { kind: "route"; jobNo: string | null; steps: { seq: string; process: string; machine: string }[] }
+  | { kind: "route"; jobNo: string | null; steps: { seq: string; process: string; category: string; machine: string }[] }
   | { kind: "text"; text: string }
   | { kind: "image"; src: string | null; caption: string };
 export interface Line {
@@ -99,7 +99,7 @@ function productionOrder(p: ProductionSheet, s: ProductionSheet["sheets"][number
       artwork: { kind: "image", src: thumbUrl(p.artworkFileId), caption: p.partCode },
       pickList: { kind: "table", rows: s.materials.map((m, i) => ({ no: String(i + 1), materialCode: m.materialCode, description: m.description, uom: m.uom, required: qty(m.required) })) },
       // Steps are numbered in tens, as on the customer's sheet.
-      route: { kind: "route", jobNo: s.woNo, steps: s.steps.map((x) => ({ seq: String(x.seq * 10), process: x.process, machine: x.machines.join(", ") })) },
+      route: { kind: "route", jobNo: s.woNo, steps: s.steps.map((x) => ({ seq: String(x.seq * 10), process: x.process, category: x.category, machine: x.machines.join(", ") })) },
       remarks: { kind: "text", text: [p.remarks, s.remarks].filter(Boolean).join("\n") },
       signoff: { kind: "lines", left: [line("Prepared By", p.preparedBy, { bold: true, rule: true })], right: [line("Approved By", "", { bold: true, rule: true }), line("Type", p.orderType, { bold: true, rule: true })] },
     },
@@ -163,13 +163,13 @@ async function loadDocument(type: Exclude<DocType, "PJO">, id: string): Promise<
           details: {
             kind: "lines",
             left: [
-              { label: "Job Order", value: m.workOrder.woNo, bold: true },
+              { label: "Job Order", value: m.workOrder?.woNo ?? `${m.pjo.pjoNo} (not released yet)`, bold: true },
               // The same number unless the order is split over several Job Orders.
-              ...(m.pjo.pjoNo === m.workOrder.woNo ? [] : [{ label: "Production Job Order", value: m.pjo.pjoNo }]),
+              ...(!m.workOrder || m.pjo.pjoNo === m.workOrder.woNo ? [] : [{ label: "Production Job Order", value: m.pjo.pjoNo }]),
               { label: "Part Code", value: m.pjo.fatherCode },
               { label: "Label description", value: m.pjo.labelDescription },
-              { label: "Job Order quantity", value: n(m.workOrder.quantity, m.workOrder.uom) },
-              { label: "Route", value: m.workOrder.processes.map((p) => p.name).join(" → ") },
+              { label: "Job Order quantity", value: n(m.workOrder?.quantity ?? m.pjo.orderQty, m.workOrder?.uom ?? m.pjo.uom) },
+              { label: "Route", value: (m.workOrder?.processes ?? []).map((p) => p.name).join(" → ") },
             ],
             right: [
               { label: "MRS No.", value: m.mrsNo, bold: true },
@@ -350,7 +350,7 @@ export function sampleDocument(type: DocType): DocData {
           remarks: "Sample remarks text from the record.", preparedBy: "Sample name", partCode: "X000-00000", description: "Sample label", artworkFileId: "", heightMm: 100, widthMm: 80, colours: "4 COL + VARNISH", pcsPerRoll: 2000, packQty: 2, form: "Roll", cartonsPerPallet: null, winding: 3, printingDirection: null, dieLocation: "F3",
           sheets: [],
         },
-        { woNo: "SAMPLE-0001", quantity: "10000", productionDate: new Date().toISOString(), remarks: null, steps: ["PRINTING", "DIECUT", "SLITTING"].map((process, i) => ({ seq: i + 1, process, machines: [`M-0${i + 1}`] })), materials: [{ materialCode: "MAT-100", description: "Sample material", uom: "ROLL", required: "7.1" }] },
+        { woNo: "SAMPLE-0001", quantity: "10000", productionDate: new Date().toISOString(), remarks: null, steps: ["PRINTING", "DIECUT", "SLITTING"].map((process, i) => ({ seq: i + 1, process, category: ["FLEXO", "ROTARY", "SLITTER"][i]!, machines: [`M-0${i + 1}`] })), materials: [{ materialCode: "MAT-100", description: "Sample material", uom: "ROLL", required: "7.1" }] },
       );
     case "JOB_ORDER":
       return { ...base, docNo: "WO-SAMPLE", blocks: { job: f(["Job Order", "Status", "Quantity", "Planned date", "Production Job Order"]), product: f(["Part Code", "Label description", "Artwork"]), artwork: img, route: { kind: "table", rows: ["Printing", "Lamination", "Die cutting", "Slitting", "Packing"].map((p, i) => ({ seq: String(i + 1), process: p, machine: `M-0${i + 1}`, target: "10,000", good: "", reject: "", status: "Pending", operator: "", date: "" })) }, remarks } };

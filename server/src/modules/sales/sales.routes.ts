@@ -166,7 +166,7 @@ export function salesRoutes(deps: Deps) {
   r.post("/orders/:id/cancel", requirePermission("sales.order.manage"), async (req, res) => {
     const { id } = params(req, idParam);
     const input = body(req, reason);
-    await db.$transaction((tx) => orders.cancelSalesOrder(tx, actor(req), id, input.reason, deps.now()));
+    await db.$transaction((tx) => orders.cancelSalesOrder(tx, actor(req), id, input.reason, deps.now()), SHOPFLOOR_TX);
     await estimate();
     res.json(ok({ status: "CANCELLED" }));
   });

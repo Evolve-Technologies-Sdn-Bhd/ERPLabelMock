@@ -332,4 +332,36 @@ describe("label templates", () => {
     const made = (await w.insp.get(`/qc/labels?ids=${ids.join(",")}`).expect(200)).body.data[0].data;
     expect(made).toMatchObject({ artworkRevision: "01", options: { title: "Fragile", barcodeText: false, fields: { qty: { size: "fullLarge" } } }, fields: ["woNo", "artworkRevision", "qty", "cartonNo"] });
   });
+
+  it("fills the customer's shipping label form: PO / SO no., address, SO remark and who checked the lot", async () => {
+    const a = w.admin;
+    const fields = ["customerName", "poSoNo", "deliveryAddress", "soRemark", "qcCheckedBy"];
+    const options = { layout: "FORM", title: "CHOOEXPRESS LABEL", showCompany: false, hideEmpty: false, barcodeText: false, fields: { soRemark: { size: "half" } } };
+    const form = { code: "SHIP", name: "Shipping label", widthMm: 100, heightMm: 100, fields, barcode: "QR", barcodeField: "labelNo", options };
+    await a.post("/qc/label-templates", { ...form, options: { ...options, layout: "ROUND" } }).expect(422);
+    const tpl = (await a.post("/qc/label-templates", form).expect(201)).body.data;
+    const make = async (inspectionId: string, destination = "STOCK") => {
+      const { ids } = (await w.insp.post("/qc/labels", { inspectionId, templateId: tpl.id, totalQty: 100, qtyPerCarton: 100, destination }).expect(201)).body.data;
+      return (await w.insp.get(`/qc/labels?ids=${ids[0]}`).expect(200)).body.data[0].data;
+    };
+    const lot = (await w.insp.post("/qc/oqc", { workOrderId: w.woId, qty: 300 }).expect(201)).body.data;
+    await w.insp.post(`/qc/inspections/${lot.id}/check-out`, { results: [{ index: 0, pass: true }, { index: 1, value: 50 }] }).expect(200);
+
+    // An order by hand: its customer ref is the PO no.; nothing else is known, so it stays empty.
+    const checker = await t.db.user.findUniqueOrThrow({ where: { username: "insp" } });
+    await t.db.user.update({ where: { id: checker.id }, data: { employeeNo: null } });
+    expect(await make(lot.id)).toMatchObject({ widthMm: 100, heightMm: 100, options: { layout: "FORM" }, poSoNo: "PO-77 / -", deliveryAddress: null, soRemark: null, qcCheckedBy: checker.fullName });
+
+    await t.db.user.update({ where: { id: checker.id }, data: { employeeNo: "ZK287" } });
+    await t.db.productionJobOrder.updateMany({ data: { customerRef: null, salesOrderRef: "SO2600016183", soItemRemark: "Urgent" } });
+    // Made by somebody else: the label still names who checked the lot out of OQC.
+    w.insp = w.sup;
+    expect(await make(lot.id, "DELIVERY")).toMatchObject({ poSoNo: "- / SO2600016183", soRemark: "Urgent", qcCheckedBy: "ZK287" });
+    // The address changed on the draft delivery order is the one on its next cartons.
+    await t.db.deliveryOrder.updateMany({ data: { address: "Lot 12, Rawang" } });
+    expect(await make(lot.id, "DELIVERY")).toMatchObject({ deliveryAddress: "Lot 12, Rawang" });
+
+    const skipped = (await w.sup.post("/qc/oqc/skip", { workOrderId: w.woId, qty: 100, reason: "Repeat order", clientTxnId: txn() }).expect(201)).body.data;
+    expect((await make(skipped.id)).qcCheckedBy).toBeNull();
+  });
 });

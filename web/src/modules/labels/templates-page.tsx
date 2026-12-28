@@ -10,7 +10,7 @@ import { useFormError } from "@/lib/use-form-error";
 import { useLabelTemplates, useQcMutation, type LabelTemplate } from "@/modules/qc/api";
 import { useAuth } from "@/stores/auth";
 import { useToast } from "@/stores/toast";
-import { DEFAULT_OPTIONS, fieldDef, LABEL_FIELDS, LABEL_SIZES, LABEL_TYPES, labelFieldName, SCAN_FIELD, SIZE_PRESETS, type BarcodeKind, type LabelOptions, type LabelSize, type LabelType } from "./config";
+import { DEFAULT_OPTIONS, fieldDef, FORM_SIZES, formSize, LABEL_FIELDS, LABEL_SIZES, LABEL_TYPES, labelFieldName, SCAN_FIELD, SIZE_PRESETS, type BarcodeKind, type LabelLayout, type LabelOptions, type LabelSize, type LabelType } from "./config";
 import { LabelPaper } from "./label-paper";
 
 const BARCODE_NAME: Record<BarcodeKind, string> = { CODE128: "Code 128", QR: "QR code", NONE: "No barcode" };
@@ -143,6 +143,7 @@ function LabelTemplateDialog({ type, template, onClose }: { type: LabelType; tem
   };
   const samples = Object.fromEntries(LABEL_FIELDS[type].map(([k, , s]) => [k, s]));
   const mm = (v: string, fallback: number) => Math.min(300, Math.max(15, Number(v) || fallback));
+  const isForm = form.options.layout === "FORM";
   const off = LABEL_FIELDS[type].filter(([k]) => !form.fields.includes(k));
   return (
     <Dialog
@@ -188,6 +189,14 @@ function LabelTemplateDialog({ type, template, onClose }: { type: LabelType; tem
               ))}
             </div>
           </div>
+          <Field label="Layout" hint="Boxed form: a title, then one line per field inside a box">
+            {(p) => (
+              <Select {...p} value={form.options.layout ?? "STANDARD"} onChange={(e) => opt({ layout: e.target.value as LabelLayout })}>
+                <option value="STANDARD">Standard</option>
+                <option value="FORM">Boxed form</option>
+              </Select>
+            )}
+          </Field>
           <Checkbox label="Default template for this label" checked={form.isDefault} onChange={(e) => set({ isDefault: e.target.checked })} />
 
           <fieldset>
@@ -202,8 +211,8 @@ function LabelTemplateDialog({ type, template, onClose }: { type: LabelType; tem
                       <Checkbox label={name} checked onChange={() => set({ fields: form.fields.filter((x) => x !== k) })} />
                     </div>
                     <Input className="min-w-0 flex-1" value={form.options.fields[k]?.caption ?? ""} maxLength={30} placeholder={name} aria-label={`Text printed for ${name}`} onChange={(e) => look(k, { caption: e.target.value || null })} />
-                    <Select className="w-40" value={form.options.fields[k]?.size ?? normal} aria-label={`Size of ${name}`} onChange={(e) => look(k, { size: e.target.value as LabelSize })}>
-                      {LABEL_SIZES.map(([s, l]) => (
+                    <Select className="w-40" value={isForm ? formSize(form.options.fields[k]?.size ?? normal) : (form.options.fields[k]?.size ?? normal)} aria-label={`Size of ${name}`} onChange={(e) => look(k, { size: e.target.value as LabelSize })}>
+                      {(isForm ? FORM_SIZES : LABEL_SIZES).map(([s, l]) => (
                         <option key={s} value={s}>
                           {l}
                         </option>

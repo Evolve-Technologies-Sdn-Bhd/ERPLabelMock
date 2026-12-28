@@ -120,7 +120,7 @@ export async function epcForMovement(tx: Tx, type: MaterialTxnType, line: MrsLin
   if (type === "ISSUE" || type === "ADDITIONAL_ISSUE") {
     if (D(x.remainingQty).isZero()) {
       const last = await tx.materialTransaction.findFirst({ where: { epcId: x.id, type: { in: ["ISSUE", "ADDITIONAL_ISSUE"] } }, orderBy: { id: "desc" }, select: { mrs: { select: { mrsNo: true, workOrder: { select: { woNo: true } } } } } });
-      throw errors.rule("EPC_ISSUED", `${x.epcNo} is already issued${last ? ` to ${last.mrs.workOrder.woNo} (${last.mrs.mrsNo})` : ""}. Return it first.`);
+      throw errors.rule("EPC_ISSUED", `${x.epcNo} is already issued${last ? ` to ${last.mrs.workOrder!.woNo} (${last.mrs.mrsNo})` : ""}. Return it first.`);
     }
     if (qty.greaterThan(x.remainingQty)) throw fail(`Only ${q(x.remainingQty)} ${x.uom} is left on ${x.epcNo}`, "qty");
   } else {

@@ -96,6 +96,8 @@ export interface JobInput {
   uom: string;
   /** Millimetres of web per unit (from the Master Card die spec), for PCS → metres. */
   webMmPerUnit: number | null;
+  /** The planner released it with a later start date: it does not start before (a started job goes on). */
+  notBefore?: Date | null;
   /** Can't start for want of material: not planned, with this reason. */
   waitingFor?: string | null;
   steps: StepInput[];
@@ -382,7 +384,7 @@ export function buildSchedule(input: ScheduleInput): ScheduleResult {
   };
   const readyAt = (job: JobInput, step: StepInput): Ready => {
     const prev = open(job).filter((s) => s.seq < step.seq);
-    const end = prev.reduce((t, s) => (stepEnd.get(s.woProcessId)! > t ? stepEnd.get(s.woProcessId)! : t), now);
+    const end = prev.reduce((t, s) => (stepEnd.get(s.woProcessId)! > t ? stepEnd.get(s.woProcessId)! : t), job.notBefore && job.notBefore > now ? job.notBefore : now);
     const before = prev.length ? (opsOfStep.get(prev[prev.length - 1]!.woProcessId) ?? []) : [];
     if (!step.allowPartialTransfer || !before.length) return { from: end };
     const output = before.map((o) => (consume(windows, o.start, o.setupMinutes)?.end ?? o.end).getTime());

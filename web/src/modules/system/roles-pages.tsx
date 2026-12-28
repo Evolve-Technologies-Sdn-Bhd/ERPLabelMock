@@ -1,7 +1,7 @@
 import { Lock, Plus } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { DataTable, ErrorState, LoadingState, PageHeader, type Column } from "@/components/common";
+import { DataTable, ErrorState, LoadingState, PageHeader, Tabs, type Column } from "@/components/common";
 import { Badge, Button, Card, Checkbox, Dialog, Field, Input, Textarea } from "@/components/ui";
 import { SHOW_CUSTOMER_APPROVAL, SHOW_SAMPLE } from "@/config/features";
 import { api, ApiError } from "@/lib/api";
@@ -10,17 +10,46 @@ import { useAuth } from "@/stores/auth";
 import { useToast } from "@/stores/toast";
 import { useApiMutation, usePermissionCatalog, useRole, useRoles, type PermissionDef, type RoleDetail, type RoleRow } from "./api";
 
+/** The menus, named as on screen, in the order of the catalog. */
 const MODULE_LABELS: Record<string, string> = {
-  system: "System",
-  bom: "BOM",
+  core: "Core",
+  bom: "Master Card",
   planning: "Planning",
+  material: "Material",
   shopfloor: "Shopfloor",
   qc: "QC",
   sample: "Sample",
-  sales: "Sales (demo)",
-  wms: "WMS (demo)",
-  reports: "Reports & Dashboards",
+  reports: "Reports",
+  handheld: "Handheld",
+  sales: "Sales",
+  wms: "WMS",
+  system: "Configuration",
 };
+const HANDHELD = "handheld";
+const HANDHELD_SIGN_IN = "shopfloor.handheld";
+/** One tick box: the same permission can stand on its own tab and on the Handheld tab. */
+interface Item {
+  key: string;
+  label: string;
+}
+interface ModuleTab {
+  id: string;
+  label: string;
+  areas: [string, Item[]][];
+  items: Item[];
+}
+
+/** Module -> page -> what is allowed. Functions hidden for now stay out (config/features.ts). */
+function moduleTabs(catalog: PermissionDef[]): ModuleTab[] {
+  const shown = catalog.filter((p) => (SHOW_SAMPLE || p.module !== "sample") && (SHOW_CUSTOMER_APPROVAL || p.area !== "Customer Approval"));
+  return [...new Set(shown.map((p) => p.module))].map((id) => {
+    const areas = new Map<string, Item[]>();
+    const add = (area: string, item: Item) => areas.set(area, [...(areas.get(area) ?? []), item]);
+    for (const p of shown) if (p.module === id) add(p.area, { key: p.key, label: p.description });
+    if (id === HANDHELD) for (const p of shown) if (p.handheld) add(p.handheld[0], { key: p.key, label: p.handheld[1] });
+    return { id, label: MODULE_LABELS[id] ?? id, areas: [...areas], items: [...areas.values()].flat() };
+  });
+}
 const ADMIN = "ADMINISTRATOR";
 
 export function RolesPage() {
@@ -145,15 +174,9 @@ function RoleEditor({ role, catalog }: { role: RoleDetail; catalog: PermissionDe
   const metaChanged = meta.name !== role.name || meta.description !== (role.description ?? "");
   const dirty = added.length > 0 || removed.length > 0 || metaChanged;
 
-  const grouped = useMemo(() => {
-    const out = new Map<string, Map<string, PermissionDef[]>>();
-    for (const p of catalog) {
-      const areas = out.get(p.module) ?? new Map<string, PermissionDef[]>();
-      areas.set(p.area, [...(areas.get(p.area) ?? []), p]);
-      out.set(p.module, areas);
-    }
-    return out;
-  }, [catalog]);
+  const tabs = useMemo(() => moduleTabs(catalog), [catalog]);
+  const [tabId, setTabId] = useState(tabs[0]?.id ?? "");
+  const tab = tabs.find((x) => x.id === tabId) ?? tabs[0];
   const byKey = useMemo(() => new Map(catalog.map((p) => [p.key, p])), [catalog]);
 
   const save = useApiMutation(
@@ -162,13 +185,29 @@ function RoleEditor({ role, catalog }: { role: RoleDetail; catalog: PermissionDe
   );
   const toggleActive = useApiMutation(() => api.patch(`/roles/${role.id}`, { isActive: !role.isActive }), [["roles"], ["auth", "me"]]);
 
-  const toggle = (key: string, on: boolean) =>
+  const name = (key: string) => {
+    const p = byKey.get(key);
+    return p ? `${MODULE_LABELS[p.module] ?? p.module}, ${p.area}: ${p.description}` : key;
+  };
+  /** Only what the user holds can be given (the server checks it too). */
+  const locked = (key: string) => !editable || (!mine.has(key) && !selected.has(key));
+  const set = (keys: string[], on: boolean) =>
     setSelected((s) => {
       const n = new Set(s);
-      if (on) n.add(key);
-      else n.delete(key);
+      for (const k of keys) {
+        if (!on) n.delete(k);
+        else if (mine.has(k) || original.has(k)) n.add(k);
+      }
       return n;
     });
+  /** A page has to be seen to be used: ticking an action ticks the View of its page, and on the Handheld tab the sign-in. */
+  const toggle = (key: string, on: boolean) => {
+    const p = byKey.get(key);
+    const view = catalog.find((x) => x.module === p?.module && x.area === p.area && x.key.endsWith(".view"));
+    set(on ? [key, ...(view ? [view.key] : []), ...(tab?.id === HANDHELD ? [HANDHELD_SIGN_IN] : [])] : [key], on);
+  };
+  const open = tab?.items.filter((x) => !locked(x.key)) ?? [];
+  const allOn = open.length > 0 && open.every((x) => selected.has(x.key));
 
   return (
     <>
@@ -219,34 +258,53 @@ function RoleEditor({ role, catalog }: { role: RoleDetail; catalog: PermissionDe
           </div>
         </Card>
       )}
-      <div className="grid gap-4 lg:grid-cols-2">
-        {[...grouped.entries()].filter(([module]) => SHOW_SAMPLE || module !== "sample").map(([module, areas]) => (
-          <Card key={module} title={MODULE_LABELS[module] ?? module}>
-            <div className="space-y-4">
-              {[...areas.entries()].filter(([area]) => SHOW_CUSTOMER_APPROVAL || area !== "Customer Approval").map(([area, perms]) => (
-                <div key={area}>
-                  <p className="mb-2 text-xs font-semibold text-muted">{area}</p>
-                  <div className="space-y-2">
-                    {perms.map((p) => {
-                      const cannotGrant = !mine.has(p.key) && !selected.has(p.key);
-                      return (
-                        <Checkbox
-                          key={p.key}
-                          label={p.description}
-                          description={cannotGrant && editable ? `${p.key} · you don't hold this permission, so you can't grant it` : p.key}
-                          checked={selected.has(p.key)}
-                          disabled={!editable || cannotGrant}
-                          onChange={(e) => toggle(p.key, e.target.checked)}
-                        />
-                      );
-                    })}
-                  </div>
+      <Tabs
+        wrap
+        value={tab?.id ?? ""}
+        onChange={setTabId}
+        tabs={tabs.map((x) => ({
+          id: x.id,
+          label: (
+            <>
+              {x.label} <span className="ml-1.5 text-xs text-muted tabular-nums">{x.items.filter((i) => selected.has(i.key)).length}/{x.items.length}</span>
+            </>
+          ),
+        }))}
+      />
+      {tab && (
+        <Card
+          title={tab.label}
+          actions={
+            open.length > 0 && (
+              <Button size="sm" variant="ghost" onClick={() => set(open.map((x) => x.key), !allOn)}>
+                {allOn ? "Untick all" : "Tick all"}
+              </Button>
+            )
+          }
+        >
+          {tab.id === HANDHELD && <p className="mb-3 text-sm text-muted">What this role may do on the handheld. Tasks also found in another tab are the same permission: tick it once.</p>}
+          <div className="divide-y divide-line">
+            {tab.areas.map(([area, items]) => (
+              <fieldset key={area} className="grid gap-x-6 gap-y-2 py-3 first:pt-0 last:pb-0 md:grid-cols-[15rem_minmax(0,1fr)]">
+                <legend className="sr-only">{area}</legend>
+                <p aria-hidden className="text-sm font-medium">{area}</p>
+                <div className="grid gap-x-6 gap-y-2 sm:grid-cols-2 xl:grid-cols-3">
+                  {items.map((x) => (
+                    <Checkbox
+                      key={x.key}
+                      label={x.label}
+                      checked={selected.has(x.key)}
+                      disabled={locked(x.key)}
+                      title={editable && locked(x.key) ? "You don't have this permission yourself, so you can't give it" : undefined}
+                      onChange={(e) => toggle(x.key, e.target.checked)}
+                    />
+                  ))}
                 </div>
-              ))}
-            </div>
-          </Card>
-        ))}
-      </div>
+              </fieldset>
+            ))}
+          </div>
+        </Card>
+      )}
       {reviewing && (
         <Dialog
           open
@@ -278,20 +336,20 @@ function RoleEditor({ role, catalog }: { role: RoleDetail; catalog: PermissionDe
             {metaChanged && <p>Name or description changed.</p>}
             {added.length > 0 && (
               <div>
-                <p className="mb-1 font-medium text-success">Grant ({added.length})</p>
+                <p className="mb-1 font-medium text-success">Allow ({added.length})</p>
                 <ul className="list-disc space-y-0.5 pl-5">
                   {added.map((k) => (
-                    <li key={k}>{byKey.get(k)?.description ?? k}</li>
+                    <li key={k}>{name(k)}</li>
                   ))}
                 </ul>
               </div>
             )}
             {removed.length > 0 && (
               <div>
-                <p className="mb-1 font-medium text-danger">Remove ({removed.length})</p>
+                <p className="mb-1 font-medium text-danger">No longer allow ({removed.length})</p>
                 <ul className="list-disc space-y-0.5 pl-5">
                   {removed.map((k) => (
-                    <li key={k}>{byKey.get(k)?.description ?? k}</li>
+                    <li key={k}>{name(k)}</li>
                   ))}
                 </ul>
               </div>

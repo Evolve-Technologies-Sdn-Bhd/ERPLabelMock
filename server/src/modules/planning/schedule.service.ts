@@ -95,7 +95,7 @@ export async function boardDowntime(db: Db, now: Date, range: { from: Date; to: 
 const SCHEDULE_WO = {
   processes: { include: { process: { select: { name: true, usesDie: true } } } },
   sessions: { where: { status: "RUNNING" }, select: { woProcessId: true, machineId: true } },
-  pjo: { select: { requiredDate: true, masterCardRevision: { select: { spec: true, routine: { select: { steps: true } } } } } },
+  pjo: { select: { requiredDate: true, startDate: true, masterCardRevision: { select: { spec: true, routine: { select: { steps: true } } } } } },
 } satisfies Prisma.WorkOrderInclude;
 type ScheduleWoRow = Prisma.WorkOrderGetPayload<{ include: typeof SCHEDULE_WO }>;
 type ScheduleProcess = Pick<ScheduleWoRow["processes"][number], "id" | "seq" | "processId" | "status" | "goodQty" | "rejectQty" | "extraAllowedQty" | "allowSplit" | "allowPartialTransfer" | "assignedMachineId" | "startedAt" | "process">;
@@ -166,6 +166,7 @@ export async function loadScheduleInput(db: Db, now: Date, opts: RunOptions, urg
       releasedAt: w.releasedAt,
       uom: w.uom,
       webMmPerUnit: web,
+      notBefore: w.pjo.startDate && w.processes.every((p) => !p.startedAt) ? dayRange(dateColumnKey(w.pjo.startDate)).start : null,
       waitingFor: waiting.get(w.id)?.text ?? null,
       steps: w.processes.map((p) => ({
         woProcessId: p.id,
@@ -255,7 +256,7 @@ export const solve = (input: LoadedInput & { stay?: boolean }, now: Date, urgent
     windows: input.windows,
     machines: input.machines,
     // The urgent Job Order counts as URGENT while dispatching.
-    jobs: input.jobs.map((j) => (j.workOrderId === urgentWorkOrderId ? { ...j, priority: "URGENT" as const } : j)),
+    jobs: input.jobs.map((j) => (j.workOrderId === urgentWorkOrderId ? { ...j, priority: "URGENT" as const, notBefore: null } : j)),
     kept: input.kept,
     interrupts: input.interrupts,
     urgentWorkOrderId,
@@ -429,6 +430,8 @@ export async function commitRun(tx: Prisma.TransactionClient, ctx: RequestContex
     // A Job Order stopped for another one that is now urgent itself no longer waits.
     await tx.queueInterruption.updateMany({ where: { woProcess: { workOrderId: run.urgentWorkOrderId }, status: { in: ["REQUESTED", "WAITING"] } }, data: { status: "CLOSED", closedAt: now } });
     const wo = await tx.workOrder.findUniqueOrThrow({ where: { id: run.urgentWorkOrderId } });
+    // Put first is newer than the later start date chosen at release.
+    await tx.productionJobOrder.updateMany({ where: { id: wo.pjoId, startDate: { not: null } }, data: { startDate: null, updatedById: user.id } });
     if (wo.priority !== "URGENT") {
       await tx.workOrder.update({ where: { id: wo.id }, data: { priority: "URGENT", updatedById: user.id } });
       await recordAudit(tx, ctx, {

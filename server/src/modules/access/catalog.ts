@@ -5,159 +5,192 @@
  * administrators may then change (except the Administrator role, which always
  * holds every key).
  *
- * Keys are added per phase. A key for a function that is not built yet is
- * still listed so roles can be prepared, and its menu says "not built yet".
+ * The role editor shows it as it stands here (user request 2026-12-28): module =
+ * the menu, area = the page, description = what it allows in a few plain words,
+ * the key never. Every page has its own "View", first in its area.
+ * A task of the handheld names its place there too (`handheld`): the Handheld tab
+ * lists it again, with the same key, because both screens use one backend rule.
  */
-export type ModuleKey = "system" | "bom" | "planning" | "shopfloor" | "qc" | "sample" | "sales" | "wms" | "reports";
+export type ModuleKey = "core" | "bom" | "planning" | "material" | "shopfloor" | "qc" | "sample" | "reports" | "handheld" | "sales" | "wms" | "system";
 
-export interface PermissionDef {
+interface Extra {
+  /** Where the handheld uses it: [group on the Handheld tab, what it allows there]. */
+  handheld?: [area: string, description: string];
+  /** Split off from this older key: every role that holds that key gets this one when it is new (`syncReferenceData`). */
+  from?: string;
+}
+export interface PermissionDef extends Extra {
   key: string;
   module: ModuleKey;
   area: string;
   description: string;
 }
 
-const p = (module: ModuleKey, area: string, key: string, description: string): PermissionDef => ({
-  key,
-  module,
-  area,
-  description,
-});
+const p = (module: ModuleKey, area: string, key: string, description: string, extra: Extra = {}): PermissionDef => ({ key, module, area, description, ...extra });
+/** View and maintain of one master page, split off from the shared keys the masters had before. */
+const master = (area: string, name: string, view: string, manage: string) => [
+  p("core", area, `core.${name}.view`, "View", { from: view }),
+  p("core", area, `core.${name}.manage`, "Add and edit", { from: manage }),
+];
+const REFS = ["bom.view", "bom.material.manage"] as const;
+/** No longer in the catalog; roles that held them keep the rows, which is what the split below reads. */
+const PLANT = ["planning.master.view", "planning.master.manage"] as const;
 
 export const PERMISSIONS: readonly PermissionDef[] = [
-  // System administration (supporting function, not a business module)
-  p("system", "Users", "system.users.view", "View user accounts"),
-  p("system", "Users", "system.users.manage", "Create, edit, deactivate users and reset passwords"),
-  p("system", "Roles", "system.roles.view", "View roles and their permissions"),
-  p("system", "Roles", "system.roles.manage", "Create and edit roles and assign permissions"),
-  p("system", "Audit", "system.audit.view", "View the audit trail"),
-  p("system", "Documents", "system.documents.manage", "Design printed document templates (header, content, footer) and the company letterhead"),
+  // Core: master data
+  p("core", "Product Master", "core.product.view", "View", { from: "bom.view" }),
+  p("core", "Product Master", "bom.material.manage", "Add and edit"),
+  ...master("Unit of Measure", "unit", ...REFS),
+  p("core", "EPC", "planning.epc.view", "View"),
+  p("core", "EPC", "planning.epc.manage", "Create, print and void"),
+  ...master("Print Tooling Master", "tooling", ...PLANT),
+  ...master("Process", "process", ...PLANT),
+  p("core", "Routine Master", "shopfloor.routine.view", "View"),
+  p("core", "Routine Master", "shopfloor.routine.manage", "Add and edit"),
+  ...master("Machine and Machine Category", "machine", ...PLANT),
+  p("core", "Handheld Device", "core.device.view", "View", { from: "planning.master.view" }),
+  p("core", "Handheld Device", "shopfloor.device.manage", "Assign to a machine"),
+  ...master("Shift Calendar", "calendar", ...PLANT),
+  p("core", "Defect Master", "qc.defect.view", "View"),
+  p("core", "Defect Master", "qc.defect.manage", "Add and edit"),
+  p("core", "Inspection Template", "qc.template.view", "View", { from: "qc.iqc.view" }),
+  p("core", "Inspection Template", "qc.template.manage", "Add and edit"),
+  p("core", "Reason Code", "planning.reason.view", "View", { from: "planning.mrs.view" }),
+  p("core", "Reason Code", "planning.reason.manage", "Add and edit"),
+  p("core", "Colour Standard Master", "qc.colour.view", "View"),
+  p("core", "Colour Standard Master", "qc.colour.manage", "Add and edit"),
+  ...master("Customer Master", "customer", ...REFS),
+  ...master("End User Master", "enduser", ...REFS),
+  ...master("Supplier Master", "supplier", ...REFS),
+  ...master("Warehouse Master", "warehouse", ...REFS),
 
-  // A. BOM (Part Code -> Component Codes)
-  p("bom", "Part Code", "bom.view", "View Part Codes, artwork, materials and revision history"),
-  p("bom", "Part Code", "bom.create", "Create Part Codes"),
-  p("bom", "Part Code", "bom.edit", "Edit the label description (creates an artwork revision)"),
-  p("bom", "Part Code", "bom.status", "Activate / deactivate Part Codes"),
-  p("bom", "Artwork", "bom.artwork.upload", "Upload and replace artwork (creates an artwork revision)"),
-  p("bom", "Artwork", "bom.artwork.revise", "Manage artwork revisions (restore a previous artwork revision)"),
-  p("bom", "Material (BOM)", "bom.son.add", "Add materials to a Part Code"),
-  p("bom", "Material (BOM)", "bom.son.edit", "Edit materials of a Part Code"),
-  p("bom", "Material (BOM)", "bom.son.remove", "Remove materials from a Part Code"),
-  p("bom", "Material (BOM)", "bom.revision.manage", "Manage BOM revisions (restore a previous material list)"),
-  p("bom", "Product", "bom.product.manage", "Create and edit products and Master Card drafts"),
-  p("bom", "Product", "bom.mastercard.release", "Release Master Card revisions (production uses them)"),
-  p("bom", "Customer Approval", "bom.approval.manage", "Send proofs and colours to the customer and record the answer"),
-  p("bom", "Material", "bom.material.manage", "Maintain Product Master and its references: units of measure, customers, suppliers, warehouses and locations"),
+  // Master Card (Part Code -> materials -> released card)
+  p("bom", "Master Card", "bom.view", "View"),
+  p("bom", "Master Card", "bom.product.manage", "Create and edit drafts"),
+  p("bom", "Master Card", "bom.mastercard.release", "Release for production"),
+  p("bom", "Part Code", "bom.create", "Create"),
+  p("bom", "Part Code", "bom.edit", "Edit the details"),
+  p("bom", "Part Code", "bom.status", "Activate and deactivate"),
+  p("bom", "Artwork", "bom.artwork.upload", "Upload and replace"),
+  p("bom", "Artwork", "bom.artwork.revise", "Go back to an earlier version"),
+  p("bom", "Materials of a Part Code", "bom.son.add", "Add"),
+  p("bom", "Materials of a Part Code", "bom.son.edit", "Edit"),
+  p("bom", "Materials of a Part Code", "bom.son.remove", "Remove"),
+  p("bom", "Materials of a Part Code", "bom.revision.manage", "Go back to an earlier list"),
+  p("bom", "Customer Approval", "bom.approval.manage", "Send to the customer and record the answer"),
 
-  // B. Planning
-  p("planning", "Production Job Order", "planning.pjo.view", "View Production Job Orders"),
-  p("planning", "Production Job Order", "planning.pjo.create", "Create and edit Production Job Orders"),
-  p("planning", "Production Job Order", "planning.pjo.release", "Release Production Job Orders"),
-  p("planning", "Job Order", "planning.jo.view", "View Job Orders"),
-  p("planning", "Job Order", "planning.jo.create", "Create and edit Job Orders"),
-  p("planning", "Job Order", "planning.jo.release", "Release, prioritise and cancel Job Orders"),
-  p("planning", "Job Order", "planning.jo.hold", "Put a Job Order on hold and release the hold (production or quality reasons)"),
-  p("planning", "Job Order", "planning.jo.complete", "Confirm Job Order (Work Order) completion"),
-  p("planning", "Production Schedule", "planning.schedule.view", "View the production schedule (machine timeline)"),
-  p("planning", "Production Schedule", "planning.schedule.manage", "Run auto scheduling and apply the schedule"),
-  p("planning", "Production Schedule", "planning.schedule.urgent", "Insert urgent Job Orders ahead of the queue (reschedule)"),
-  p("planning", "Material Requisition Sheet", "planning.mrs.view", "View Material Requisition Sheets"),
-  p("planning", "Material Requisition Sheet", "planning.mrs.issue", "Create MRS and issue material"),
-  p("planning", "MRS Additional Issued", "planning.mrs.additional", "Issue additional material"),
-  p("planning", "EPC", "planning.epc.view", "View EPC labels: the serial number of each received unit and where it went"),
-  p("planning", "EPC", "planning.epc.manage", "Create, print and void EPC labels for received material"),
-  p("planning", "Production Order Complete Utility", "planning.completion.complete", "Complete production orders"),
-  p("planning", "Production Order Complete Utility", "planning.completion.override", "Complete with authorised exceptions (override)"),
-  p("planning", "Ink", "planning.ink.view", "View ink batches, their colour readings and where they were used"),
-  p("planning", "Ink", "planning.ink.manage", "Mix ink batches, read their colour, issue, return and scrap ink"),
-  p("planning", "Reason Codes", "planning.reason.manage", "Maintain reasons for additional issue, reject, scrap and downtime"),
-  p("planning", "Masters", "planning.master.view", "View Machine, Machine Category, Process, machine speeds and the shift calendar"),
-  p("planning", "Masters", "planning.master.manage", "Maintain Machine, Machine Category, Process, machine speeds and the shift calendar"),
+  // Planning
+  p("planning", "Production Job Order", "planning.pjo.view", "View"),
+  p("planning", "Production Job Order", "planning.pjo.create", "Create and edit"),
+  p("planning", "Production Job Order", "planning.pjo.release", "Release to production"),
+  p("planning", "Production Job Order", "planning.completion.complete", "Finish an order"),
+  p("planning", "Production Job Order", "planning.completion.override", "Finish an order that has warnings"),
+  p("planning", "Job Order", "planning.jo.view", "View"),
+  p("planning", "Job Order", "planning.jo.create", "Create and edit"),
+  p("planning", "Job Order", "planning.jo.release", "Release, set priority and cancel"),
+  p("planning", "Job Order", "planning.jo.hold", "Hold and release the hold"),
+  p("planning", "Job Order", "planning.jo.complete", "Confirm it is completed"),
+  p("planning", "Machine Schedule", "planning.schedule.view", "View"),
+  p("planning", "Machine Schedule", "planning.schedule.manage", "Replan and change the settings"),
+  p("planning", "Machine Schedule", "planning.schedule.urgent", "Put a job first"),
 
-  // C. Shopfloor
-  p("shopfloor", "Routines", "shopfloor.routine.view", "View Routine and Production Routine Masters"),
-  p("shopfloor", "Routines", "shopfloor.routine.manage", "Maintain Routine and Production Routine Masters"),
-  p("shopfloor", "Machine Output Control", "shopfloor.output.view", "View machine dashboards, output, utilisation and downtime"),
-  p("shopfloor", "Check In / Check Out", "shopfloor.output.record", "Check In (start work), record output and Check Out (end work)"),
-  p("shopfloor", "Check In / Check Out", "shopfloor.wip.view", "View Check In / Check Out history and Work Order journeys"),
-  p("shopfloor", "Check In / Check Out", "shopfloor.session.supervise", "Record output or Check Out on another operator's session"),
-  p("shopfloor", "Check In / Check Out", "shopfloor.output.correct", "Correct recorded output and waste (the original entry is kept)"),
-  p("shopfloor", "Check In / Check Out", "shopfloor.reject.approve", "Approve work to continue above a process's reject limit"),
-  p("shopfloor", "Check In / Check Out", "shopfloor.machine.any", "Operate any machine without a category qualification"),
-  p("shopfloor", "Check In / Check Out", "shopfloor.process.authorize", "Authorise partial transfer, split production and extra quantity"),
-  p("shopfloor", "Machine Breakdown", "shopfloor.breakdown.report", "Report machine breakdown"),
-  p("shopfloor", "Machine Breakdown", "shopfloor.breakdown.release", "Set maintenance / release machines after breakdown or maintenance"),
-  p("shopfloor", "Maintenance", "shopfloor.maintenance.view", "View maintenance plans and work orders"),
-  p("shopfloor", "Maintenance", "shopfloor.maintenance.manage", "Maintain maintenance plans; create and cancel work orders"),
-  p("shopfloor", "Maintenance", "shopfloor.maintenance.perform", "Start and finish maintenance work orders (takes machines out of production and back)"),
-  p("shopfloor", "Shift Handover", "shopfloor.handover.view", "View shift handovers"),
-  p("shopfloor", "Shift Handover", "shopfloor.handover.record", "Write a shift handover and receive one"),
-  p("shopfloor", "Roll Tracking", "shopfloor.roll.view", "View rolls, where they are and what they came from"),
-  p("shopfloor", "Roll Tracking", "shopfloor.roll.manage", "Register, split, join, move, hold and use rolls"),
-  p("shopfloor", "Check In / Check Out", "shopfloor.start.early", "Allow a Job Order to start before its planned day"),
-  p("shopfloor", "Machine Change", "shopfloor.machine.change", "Request a machine change"),
-  p("shopfloor", "Machine Change", "shopfloor.machine.change.approve", "Approve machine changes (own requests apply immediately)"),
-  p("shopfloor", "Handheld", "shopfloor.device.manage", "Assign handheld devices to machines"),
-  p("shopfloor", "Material", "shopfloor.mrs.return", "MRS Return"),
-  p("shopfloor", "Material", "shopfloor.mrs.reject", "MRS Reject"),
-  p("shopfloor", "Material", "shopfloor.material.issue", "Scan and issue the MRS material of a Job Order on the handheld"),
-  p("shopfloor", "Material", "shopfloor.scrap.record", "Scrap Bad Material"),
-  p("shopfloor", "Handheld", "shopfloor.handheld", "Use the handheld scanning screens"),
+  // Material
+  p("material", "Material Requisition Sheet", "planning.mrs.view", "View"),
+  p("material", "Material Requisition Sheet", "planning.mrs.issue", "Create, cancel and issue"),
+  p("material", "Material Movement", "shopfloor.material.issue", "Issue material to a job", { handheld: ["Material", "Issue material to a job"] }),
+  p("material", "Material Movement", "planning.mrs.additional", "Issue additional material", { handheld: ["Material", "Issue additional material"] }),
+  p("material", "Material Movement", "shopfloor.mrs.return", "Return material", { handheld: ["Material", "Return material"] }),
+  p("material", "Material Movement", "shopfloor.mrs.reject", "Reject material", { handheld: ["Material", "Reject material"] }),
+  p("material", "Material Movement", "shopfloor.scrap.record", "Scrap material", { handheld: ["Material", "Scrap material"] }),
+  p("material", "Ink Batch", "planning.ink.view", "View"),
+  p("material", "Ink Batch", "planning.ink.manage", "Mix, issue, return and scrap", { handheld: ["Material", "Issue ink to a job"] }),
 
-  // D. QC
-  p("qc", "IQC", "qc.iqc.view", "View IQC inspections"),
-  p("qc", "IQC", "qc.iqc.inspect", "Record IQC inspections"),
-  p("qc", "IQC", "qc.iqc.disposition", "Approve IQC dispositions (release held / rejected material)"),
-  p("qc", "OQC", "qc.oqc.view", "View OQC inspections"),
-  p("qc", "OQC", "qc.oqc.inspect", "Record OQC inspections"),
-  p("qc", "OQC", "qc.oqc.skip", "Skip OQC: release finished labels for shipping labels without an inspection"),
-  p("qc", "OQC", "qc.oqc.disposition", "Approve OQC dispositions"),
-  p("qc", "In-Process Inspection", "qc.ipqc.view", "View first article and in-process inspections"),
-  p("qc", "In-Process Inspection", "qc.ipqc.inspect", "Record first article and in-process inspections"),
-  p("qc", "NCR / CAPA", "qc.ncr.view", "View non-conformance reports and complete actions given to you"),
-  p("qc", "NCR / CAPA", "qc.ncr.manage", "Raise non-conformance reports, record causes and give actions"),
-  p("qc", "NCR / CAPA", "qc.ncr.close", "Close and cancel non-conformance reports"),
-  p("qc", "Deviation", "qc.deviation.request", "Ask for a deviation or customer concession"),
-  p("qc", "Deviation", "qc.deviation.approve", "Approve or reject a deviation"),
-  p("qc", "Inspection Templates", "qc.template.manage", "Maintain inspection templates"),
-  p("qc", "Shipping Label", "qc.label.view", "View labels and label templates"),
-  p("qc", "Shipping Label", "qc.label.generate", "Generate and print labels"),
-  p("qc", "Shipping Label", "qc.label.reprint", "Reprint labels"),
-  p("qc", "Shipping Label", "qc.label.template.manage", "Maintain label templates"),
-  p("qc", "Defect Master", "qc.defect.view", "View the Defect Master"),
-  p("qc", "Defect Master", "qc.defect.manage", "Maintain the Defect Master"),
-  p("qc", "Colour Standard Master", "qc.colour.view", "View the Colour Standard Master and check a colour reading"),
-  p("qc", "Colour Standard Master", "qc.colour.manage", "Maintain the Colour Standard Master (targets and tolerances)"),
+  // Shopfloor
+  p("shopfloor", "Machine Output Control", "shopfloor.output.view", "View machines, output and downtime"),
+  p("shopfloor", "Check In/Check Out", "shopfloor.wip.view", "View"),
+  p("shopfloor", "Check In/Check Out", "shopfloor.output.record", "Check In, record output and Check Out", { handheld: ["Job on a machine", "Check In, record output and Check Out"] }),
+  p("shopfloor", "Check In/Check Out", "shopfloor.session.supervise", "Work on another operator's job", { handheld: ["Job on a machine", "Work on another operator's job"] }),
+  p("shopfloor", "Check In/Check Out", "shopfloor.machine.any", "Use any machine", { handheld: ["Job on a machine", "Use any machine"] }),
+  p("shopfloor", "Check In/Check Out", "shopfloor.output.correct", "Correct recorded output"),
+  p("shopfloor", "Supervisor approval", "shopfloor.start.early", "Start a job before its planned day", { handheld: ["Supervisor approval", "Start a job before its planned day"] }),
+  p("shopfloor", "Supervisor approval", "shopfloor.process.authorize", "Allow partial transfer, split and extra quantity", { handheld: ["Supervisor approval", "Allow partial transfer, split and extra quantity"] }),
+  p("shopfloor", "Supervisor approval", "shopfloor.reject.approve", "Allow work above the reject limit"),
+  p("shopfloor", "Machine Downtime", "shopfloor.breakdown.report", "Report a breakdown", { handheld: ["Machine", "Report a breakdown"] }),
+  p("shopfloor", "Machine Downtime", "shopfloor.breakdown.release", "Put a machine back to work"),
+  p("shopfloor", "Machine Change", "shopfloor.machine.change", "Ask for a machine change", { handheld: ["Machine", "Ask for a machine change"] }),
+  p("shopfloor", "Machine Change", "shopfloor.machine.change.approve", "Approve a machine change", { handheld: ["Machine", "Approve a machine change"] }),
+  p("shopfloor", "Machine Maintenance", "shopfloor.maintenance.view", "View"),
+  p("shopfloor", "Machine Maintenance", "shopfloor.maintenance.manage", "Plan the maintenance"),
+  p("shopfloor", "Machine Maintenance", "shopfloor.maintenance.perform", "Start and finish the work"),
+  p("shopfloor", "Shift Handover", "shopfloor.handover.view", "View", { handheld: ["Shift handover", "View"] }),
+  p("shopfloor", "Shift Handover", "shopfloor.handover.record", "Write and receive", { handheld: ["Shift handover", "Write and receive"] }),
+  p("shopfloor", "Roll Tracking", "shopfloor.roll.view", "View", { handheld: ["Rolls", "View"] }),
+  p("shopfloor", "Roll Tracking", "shopfloor.roll.manage", "Register, split, join, move, hold and use", { handheld: ["Rolls", "Register, move, hold and use"] }),
 
-  // E. Sample management
-  p("sample", "Sample Request", "sample.view", "View sample requests, their rounds and approved samples"),
-  p("sample", "Sample Request", "sample.manage", "Register sample requests, make sample rounds (freezes the Master Card draft and makes the sample Job Order), send samples and record the customer's answer"),
-  p("sample", "Sample Request", "sample.accept", "Accept or decline sample requests from customers"),
-  p("sample", "Sample Request", "sample.approve", "Approve or fail a sample before it leaves"),
+  // QC
+  p("qc", "IQC (received material)", "qc.iqc.view", "View"),
+  p("qc", "IQC (received material)", "qc.iqc.inspect", "Inspect", { handheld: ["IQC (received material)", "Inspect"] }),
+  p("qc", "IQC (received material)", "qc.iqc.disposition", "Decide on failed or held lots", { handheld: ["IQC (received material)", "Decide on failed or held lots"] }),
+  p("qc", "OQC (finished labels)", "qc.oqc.view", "View"),
+  p("qc", "OQC (finished labels)", "qc.oqc.inspect", "Inspect", { handheld: ["OQC (finished labels)", "Inspect"] }),
+  p("qc", "OQC (finished labels)", "qc.oqc.skip", "Skip the inspection", { handheld: ["OQC (finished labels)", "Skip the inspection"] }),
+  p("qc", "OQC (finished labels)", "qc.oqc.disposition", "Decide on failed or held lots", { handheld: ["OQC (finished labels)", "Decide on failed or held lots"] }),
+  p("qc", "Shipping Label", "qc.label.view", "View"),
+  p("qc", "Shipping Label", "qc.label.generate", "Create and print", { handheld: ["OQC (finished labels)", "Print shipping labels"] }),
+  p("qc", "Shipping Label", "qc.label.reprint", "Reprint"),
+  p("qc", "In-Process Inspection", "qc.ipqc.view", "View"),
+  p("qc", "In-Process Inspection", "qc.ipqc.inspect", "Inspect", { handheld: ["Job on a machine", "First article and in-process inspection"] }),
+  p("qc", "NCR / CAPA", "qc.ncr.view", "View and complete own actions"),
+  p("qc", "NCR / CAPA", "qc.ncr.manage", "Raise and follow up"),
+  p("qc", "NCR / CAPA", "qc.ncr.close", "Close and cancel"),
+  p("qc", "Deviation", "qc.deviation.request", "Ask for a deviation"),
+  p("qc", "Deviation", "qc.deviation.approve", "Approve or reject"),
 
-  // F. Demo Sales (stands in for the real Sales module)
-  p("sales", "Quotation (demo)", "sales.quotation.view", "View quotations and their prices"),
-  p("sales", "Quotation (demo)", "sales.quotation.manage", "Make, issue and revise quotations, and transfer them to the Master Card"),
-  p("sales", "Sales Order (demo)", "sales.order.view", "View sales orders and their prices"),
-  p("sales", "Sales Order (demo)", "sales.order.manage", "Make sales orders and send them to production (makes the draft Production Job Orders)"),
-  p("sales", "Delivery Order (demo)", "sales.delivery.view", "View delivery orders"),
-  p("sales", "Delivery Order (demo)", "sales.delivery.manage", "Complete, issue and cancel the draft delivery orders made by direct delivery labels"),
+  // Sample management
+  p("sample", "Sample Request", "sample.view", "View"),
+  p("sample", "Sample Request", "sample.manage", "Create, make and send samples"),
+  p("sample", "Sample Request", "sample.accept", "Accept or decline a request"),
+  p("sample", "Sample Request", "sample.approve", "Pass or fail a sample"),
 
-  // G. Demo WMS (stands in for the real WMS and Purchase modules)
-  p("wms", "Material request (demo)", "wms.view", "View material requests, stock and purchase requests of the demo WMS"),
-  p("wms", "Material request (demo)", "wms.stock.manage", "Check and book stock, add stock and receive purchase requests"),
-  p("wms", "Purchase request (demo)", "wms.pr.manage", "Raise and cancel purchase requests for material that is short"),
+  // Reports
+  p("reports", "Reports", "reports.view", "View"),
+  p("reports", "Reports", "reports.export", "Download"),
+  p("reports", "Traceability", "reports.trace.view", "View", { from: "reports.view" }),
 
-  // Reports & dashboards (Phase 6)
-  p("reports", "Reports", "reports.view", "View dashboards and reports"),
-  p("reports", "Reports", "reports.export", "Export reports (Excel / CSV / PDF)"),
+  // Handheld: the screens themselves; what may be done there = the entries with `handheld`
+  p("handheld", "Handheld", "shopfloor.handheld", "Sign in to the handheld"),
+
+  // Demo Sales (stands in for the real Sales module)
+  p("sales", "Quotation", "sales.quotation.view", "View with prices"),
+  p("sales", "Quotation", "sales.quotation.manage", "Create, issue and revise"),
+  p("sales", "Sales order", "sales.order.view", "View with prices"),
+  p("sales", "Sales order", "sales.order.manage", "Create and send to production"),
+  p("sales", "Delivery order", "sales.delivery.view", "View"),
+  p("sales", "Delivery order", "sales.delivery.manage", "Complete, issue and cancel"),
+
+  // Demo WMS (stands in for the real WMS and Purchase modules)
+  p("wms", "All WMS pages", "wms.view", "View"),
+  p("wms", "Material request and stock", "wms.stock.manage", "Check, book, add and receive stock"),
+  p("wms", "Purchase request", "wms.pr.manage", "Create and cancel"),
+
+  // Configuration
+  p("system", "Users", "system.users.view", "View"),
+  p("system", "Users", "system.users.manage", "Add, edit and reset passwords"),
+  p("system", "Roles & Permissions", "system.roles.view", "View"),
+  p("system", "Roles & Permissions", "system.roles.manage", "Add and edit"),
+  p("system", "Document Templates", "system.documents.manage", "View and edit"),
+  p("system", "Label Templates", "qc.label.template.view", "View", { from: "qc.label.view" }),
+  p("system", "Label Templates", "qc.label.template.manage", "Add and edit"),
+  p("system", "Audit Trail", "system.audit.view", "View"),
 ];
 
 export const PERMISSION_KEYS = new Set(PERMISSIONS.map((x) => x.key));
 
 const all = (prefix: string) => PERMISSIONS.filter((x) => x.key.startsWith(prefix)).map((x) => x.key);
 /** Prices are for Sales and Management only, so the sales views are not in every role. */
-const views = PERMISSIONS.filter((x) => /\.view$/.test(x.key) && x.module !== "system" && x.module !== "sales").map((x) => x.key);
+const views = PERMISSIONS.filter((x) => /\.view$/.test(x.key) && !x.key.startsWith("system.") && x.module !== "sales").map((x) => x.key);
+/** Products, units, customers, end users, suppliers and warehouses: one keeper. */
+const references = ["core.product.view", "bom.material.manage", ...["unit", "customer", "enduser", "supplier", "warehouse"].flatMap((x) => [`core.${x}.view`, `core.${x}.manage`])];
 
 export interface RoleTemplate {
   code: string;
@@ -183,7 +216,7 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
     code: "PRODUCTION_PLANNER",
     name: "Production Planner",
     description: "BOM and Planning: job orders, MRS, planning masters.",
-    permissions: [...views, ...all("bom."), ...all("planning."), "sample.manage", "reports.export"].filter(
+    permissions: [...views, ...all("core."), ...all("bom."), ...all("planning."), "sample.manage", "reports.export"].filter(
       (k) => k !== "planning.completion.override",
     ),
   },
@@ -244,7 +277,8 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
       "qc.iqc.view",
       "qc.defect.view",
       "bom.view",
-      "bom.material.manage",
+      ...references,
+      "planning.reason.view",
       "planning.ink.view",
       "planning.ink.manage",
       "shopfloor.roll.view",
@@ -277,6 +311,7 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
       "qc.ncr.view",
       "qc.ncr.manage",
       "qc.deviation.request",
+      "qc.template.view",
       "planning.ink.view",
     ],
   },
@@ -292,6 +327,9 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
     description: "Customer requests: sample requests (accept, send, customer answer), customer approvals and order follow-up.",
     permissions: [
       "bom.view",
+      "core.product.view",
+      "core.customer.view",
+      "core.enduser.view",
       "bom.create",
       "planning.pjo.view",
       "planning.jo.view",
@@ -306,6 +344,7 @@ export const ROLE_TEMPLATES: readonly RoleTemplate[] = [
       "qc.ncr.manage",
       "qc.deviation.request",
       "reports.view",
+      "reports.trace.view",
       "reports.export",
     ],
   },

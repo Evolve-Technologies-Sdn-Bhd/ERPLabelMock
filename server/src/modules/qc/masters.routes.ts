@@ -166,7 +166,7 @@ export function qcMasterRoutes(deps: Deps) {
   });
 
   // ----- Inspection templates -----------------------------------------------
-  r.get("/inspection-templates", requireAnyPermission("qc.iqc.view", "qc.oqc.view", "qc.ipqc.view", "qc.template.manage", "planning.master.manage"), async (req, res) => {
+  r.get("/inspection-templates", requireAnyPermission("qc.template.view", "qc.iqc.view", "qc.oqc.view", "qc.ipqc.view", "qc.template.manage", "core.process.view"), async (req, res) => {
     const f = query(
       req,
       z.object({
@@ -235,7 +235,7 @@ export function qcMasterRoutes(deps: Deps) {
   });
 
   // ----- Label templates (shipping, machine, Job Order) ---------------------------
-  r.get("/label-templates", requireAnyPermission("qc.label.view", "qc.label.template.manage", "planning.master.view", "planning.jo.view"), async (req, res) => {
+  r.get("/label-templates", requireAnyPermission("qc.label.template.view", "qc.label.view", "qc.label.template.manage", "core.machine.view", "planning.epc.view", "planning.jo.view"), async (req, res) => {
     const f = query(req, z.object({ status: z.enum(["ACTIVE", "INACTIVE"]).optional(), type: z.enum(LABEL_TYPES).optional() }));
     res.json(ok(await db.labelTemplate.findMany({ where: { ...(f.status ? { status: f.status } : {}), ...(f.type ? { type: f.type } : {}) }, orderBy: [{ isDefault: "desc" }, { code: "asc" }] })));
   });

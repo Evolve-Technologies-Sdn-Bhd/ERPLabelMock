@@ -11,6 +11,7 @@ import { isQtyInput, q } from "../../lib/qty";
 import { requireAnyPermission, requirePermission } from "../../middleware/auth";
 import { hasPermission, requireUser } from "../../middleware/context";
 import { idempotent, SHOPFLOOR_TX } from "../shopfloor/session.service";
+import { mrsOfOrder, orderOfMrs } from "../wms/mrs-order";
 import { requestView } from "../wms/wms.routes";
 import { completePjo, completionCheck } from "./completion.service";
 import * as mat from "./material.service";
@@ -29,6 +30,7 @@ const text = (max: number) =>
 const day = z.string().regex(DAY_KEY, "Use a date like 2026-11-20");
 const txnId = z.string().trim().min(8).max(64);
 
+const ORDER = { select: { id: true, pjoNo: true, status: true, orderQty: true, uom: true, bom: { select: BOM_CODE }, artworkRevision: { select: { labelDescription: true } }, componentRevision: { select: { revisionNo: true } } } } as const;
 const MATERIAL_VIEW = ["planning.mrs.view", "planning.mrs.issue", "planning.mrs.additional", "shopfloor.material.issue", "shopfloor.mrs.return", "shopfloor.mrs.reject", "shopfloor.scrap.record"] as const;
 
 /** Production Order Complete Utility (mounted at /planning). */
@@ -120,8 +122,8 @@ export function materialMovementRoutes(deps: Deps) {
   const mrsColumns = columnFilters<Prisma.MaterialRequisitionWhereInput>(db, {
     no: by.text((c) => ({ mrsNo: c })),
     job: by.text((c) => ({ workOrder: { woNo: c } })),
-    pjo: by.text((c) => ({ workOrder: { pjo: { pjoNo: c } } })),
-    partCode: by.text((_c, term) => ({ workOrder: { pjo: { bom: codeContains(term) } } })),
+    pjo: by.text((c) => mrsOfOrder({ pjoNo: c })),
+    partCode: by.text((_c, term) => mrsOfOrder({ bom: codeContains(term) })),
     material: by.text((c) => ({ lines: { some: { materialCode: c } } })),
     created: by.moment((r) => ({ createdAt: r })),
   });
@@ -158,7 +160,7 @@ export function materialMovementRoutes(deps: Deps) {
       ...(f.workOrderId ? { workOrderId: f.workOrderId } : {}),
       ...(f.activeJob ? { workOrder: { status: { in: ["PLANNED", "RELEASED", "IN_PROGRESS", "PARTIALLY_COMPLETED", "ON_HOLD"] } } } : {}),
       ...(f.withOnHand ? { status: { notIn: ["CLOSED", "CANCELLED"] }, lines: { some: { OR: [{ issuedQty: { gt: 0 } }, { additionalQty: { gt: 0 } }] } } } : {}),
-      ...(f.q ? { OR: [{ mrsNo: { contains: f.q } }, { workOrder: { woNo: { contains: f.q } } }, { workOrder: { pjo: { pjoNo: { contains: f.q } } } }, { lines: { some: { materialCode: { contains: f.q } } } }, ...byEpc] } : {}),
+      ...(f.q ? { OR: [{ mrsNo: { contains: f.q } }, { workOrder: { woNo: { contains: f.q } } }, mrsOfOrder({ pjoNo: { contains: f.q } }), { lines: { some: { materialCode: { contains: f.q } } } }, ...byEpc] } : {}),
     };
     const where: Prisma.MaterialRequisitionWhereInput = { AND: [base, ...(await mrsColumns(req))] };
     const [total, rows] = await Promise.all([
@@ -168,7 +170,7 @@ export function materialMovementRoutes(deps: Deps) {
         orderBy: { createdAt: "desc" },
         skip: (f.page - 1) * f.pageSize,
         take: f.pageSize,
-        include: { lines: true, workOrder: { select: { id: true, woNo: true, status: true, pjo: { select: { pjoNo: true, bom: { select: BOM_CODE } } } } } },
+        include: { lines: true, workOrder: { select: { id: true, woNo: true, status: true, pjo: { select: { pjoNo: true, bom: { select: BOM_CODE } } } } }, pjo: { select: { pjoNo: true, bom: { select: BOM_CODE } } } },
       }),
     ]);
     res.json(
@@ -178,9 +180,10 @@ export function materialMovementRoutes(deps: Deps) {
           mrsNo: m.mrsNo,
           status: m.status,
           wmsStatus: m.wmsStatus,
-          workOrder: { id: m.workOrder.id, woNo: m.workOrder.woNo, status: m.workOrder.status },
-          pjoNo: m.workOrder.pjo.pjoNo,
-          fatherCode: partCodeOf(m.workOrder.pjo.bom),
+          /** null = the order is a draft: nothing can be issued yet. */
+          workOrder: m.workOrder && { id: m.workOrder.id, woNo: m.workOrder.woNo, status: m.workOrder.status },
+          pjoNo: orderOfMrs(m).pjoNo,
+          fatherCode: partCodeOf(orderOfMrs(m).bom),
           lineCount: m.lines.length,
           linesFullyIssued: m.lines.filter((l) => mat.lineBalances(l).remainingToIssue.isZero()).length,
           linesWithOnHand: m.lines.filter((l) => !mat.lineBalances(l).onHand.isZero()).length,
@@ -197,11 +200,13 @@ export function materialMovementRoutes(deps: Deps) {
       where: { id },
       include: {
         lines: { orderBy: { lineNo: "asc" }, include: { sonCode: { select: { sonCode: true } } } },
-        workOrder: { include: { pjo: { select: { id: true, pjoNo: true, status: true, bom: { select: BOM_CODE }, artworkRevision: { select: { labelDescription: true } }, componentRevision: { select: { revisionNo: true } } } }, processes: { orderBy: { seq: "asc" }, include: { process: { select: { name: true } } } } } },
+        pjo: ORDER,
+        workOrder: { include: { pjo: ORDER, processes: { orderBy: { seq: "asc" }, include: { process: { select: { name: true } } } } } },
         transactions: { orderBy: { id: "desc" }, include: { reasonCode: { select: { code: true, description: true } }, epc: { select: { epcNo: true } } } },
       },
     });
     if (!m) throw errors.notFound("MRS");
+    const order = orderOfMrs(m);
     const userIds = [...new Set([m.createdById, ...m.transactions.map((t) => t.createdById)])];
     const machineIds = m.transactions.map((t) => t.machineId).filter((x): x is string => !!x);
     const [users, machines] = await Promise.all([
@@ -211,7 +216,7 @@ export function materialMovementRoutes(deps: Deps) {
     const nameOf = new Map(users.map((u) => [u.id, u.fullName]));
     const machineOf = new Map(machines.map((x) => [x.id, x.code]));
     const lineOf = new Map(m.lines.map((l) => [l.id, l]));
-    const stepOf = new Map(m.workOrder.processes.map((p) => [p.id, p.process.name]));
+    const stepOf = new Map(m.workOrder?.processes.map((p) => [p.id, p.process.name]));
     res.json(
       ok({
         id: m.id,
@@ -223,7 +228,8 @@ export function materialMovementRoutes(deps: Deps) {
         createdAt: m.createdAt,
         createdBy: nameOf.get(m.createdById) ?? null,
         closedAt: m.closedAt,
-        workOrder: {
+        /** null = the order is a draft: nothing can be issued yet. */
+        workOrder: m.workOrder && {
           id: m.workOrder.id,
           woNo: m.workOrder.woNo,
           status: m.workOrder.status,
@@ -232,7 +238,7 @@ export function materialMovementRoutes(deps: Deps) {
           uom: m.workOrder.uom,
           processes: m.workOrder.processes.map((p) => ({ id: p.id, seq: p.seq, name: p.process.name })),
         },
-        pjo: { id: m.workOrder.pjo.id, pjoNo: m.workOrder.pjo.pjoNo, status: m.workOrder.pjo.status, fatherCode: partCodeOf(m.workOrder.pjo.bom), labelDescription: m.workOrder.pjo.artworkRevision.labelDescription, componentRevision: m.workOrder.pjo.componentRevision?.revisionNo ?? null },
+        pjo: { id: order.id, pjoNo: order.pjoNo, status: order.status, orderQty: q(order.orderQty), uom: order.uom, fatherCode: partCodeOf(order.bom), labelDescription: order.artworkRevision.labelDescription, componentRevision: order.componentRevision?.revisionNo ?? null },
         lines: m.lines.map(mat.lineView),
         transactions: m.transactions.map((t) => ({
           id: String(t.id),
@@ -383,7 +389,7 @@ export function materialMovementRoutes(deps: Deps) {
           type: t.type,
           mrsId: t.mrs.id,
           mrsNo: t.mrs.mrsNo,
-          woNo: t.mrs.workOrder.woNo,
+          woNo: t.mrs.workOrder!.woNo,
           materialCode: t.line.materialCode,
           materialDescription: t.line.materialDescription,
           qty: q(t.qty),
@@ -405,7 +411,7 @@ export function materialMovementRoutes(deps: Deps) {
 
   // ----- Reason codes ----------------------------------------------------------
   const category = z.enum(["ADDITIONAL_ISSUE", "REJECT", "SCRAP", "DOWNTIME", "BREAKDOWN", "MACHINE_CHANGE", "HOLD"]);
-  r.get("/reasons", requireAnyPermission(...MATERIAL_VIEW, "planning.reason.manage"), async (req, res) => {
+  r.get("/reasons", requireAnyPermission(...MATERIAL_VIEW, "planning.reason.view", "planning.reason.manage"), async (req, res) => {
     const f = query(req, z.object({ category: category.optional(), status: z.enum(["ACTIVE", "INACTIVE"]).optional() }));
     const rows = await db.reasonCode.findMany({ where: { ...(f.category ? { category: f.category } : {}), ...(f.status ? { status: f.status } : {}) }, orderBy: [{ category: "asc" }, { code: "asc" }] });
     res.json(ok(rows.map((x) => ({ id: x.id, category: x.category, code: x.code, description: x.description, status: x.status }))));

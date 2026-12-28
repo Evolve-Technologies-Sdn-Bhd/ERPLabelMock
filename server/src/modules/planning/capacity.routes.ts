@@ -17,9 +17,6 @@ import { breakProblems, breakSpan, capacityByDay, HM, overlappingShifts, shiftMi
  * Planning capacity masters: machine speeds per process, plant shifts and the
  * plant calendar (closed / extra working days). Scheduling reads them.
  */
-const VIEW_KEY = "planning.master.view";
-const MANAGE_KEY = "planning.master.manage";
-
 const weekdays = z.array(z.number().int().min(1).max(7)).min(1, "Choose at least one day").max(7).transform((v) => [...new Set(v)].sort());
 const shiftSchema = z.object({
   code: z
@@ -77,11 +74,11 @@ export async function loadCalendar(db: DbOrTx, fromKey: string, toKey: string) {
 export function capacityRoutes(deps: Deps) {
   const r = Router();
   const { db } = deps;
-  const VIEW = requirePermission(VIEW_KEY);
-  const MANAGE = requirePermission(MANAGE_KEY);
+  const VIEW = requirePermission("core.calendar.view");
+  const MANAGE = requirePermission("core.calendar.manage");
 
   // ----- Machine speeds ---------------------------------------------------
-  r.get("/machines/:id/rates", VIEW, async (req, res) => {
+  r.get("/machines/:id/rates", requirePermission("core.machine.view"), async (req, res) => {
     const { id } = params(req, idParam);
     const machine = await db.machine.findUnique({
       where: { id },
@@ -107,7 +104,7 @@ export function capacityRoutes(deps: Deps) {
   });
 
   /** Replaces the machine's speeds (processes left out have no speed). */
-  r.put("/machines/:id/rates", MANAGE, async (req, res) => {
+  r.put("/machines/:id/rates", requirePermission("core.machine.manage"), async (req, res) => {
     const user = requireUser(req);
     const { id } = params(req, idParam);
     const { rates } = body(req, z.object({ rates: z.array(rateSchema).max(50) }));

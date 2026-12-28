@@ -32,7 +32,7 @@ export function reportRoutes(deps: Deps) {
   r.get("/", VIEW, (_req, res) => {
     res.json(ok(Object.entries(REPORTS).map(([k, v]) => ({ key: k, title: v.title }))));
   });
-  r.get("/trace", VIEW, async (req, res) => {
+  r.get("/trace", requirePermission("reports.trace.view"), async (req, res) => {
     const { code } = query(req, z.object({ code: z.string().trim().min(1, "Enter a number or lot").max(80) }));
     res.json(ok(await trace(db, code)));
   });

@@ -21,6 +21,8 @@ export interface PjoStep {
   seq: number;
   processId: string;
   process: string;
+  /** Machine category of the Master Card; none on the card = the categories that can do the process. */
+  categories: { code: string; name: string }[];
   /** Machines the Master Card allows: the ticked ones, else its category. */
   available: { id: string; code: string; name: string; status: string; hasSpeed: boolean }[];
   /** More than one only when the step is split over machines. */
@@ -62,6 +64,7 @@ export async function pjoMachines(db: DbOrTx, pjoIds: string[]): Promise<Map<str
     db.machine.findMany({ orderBy: { code: "asc" }, select: { ...MACHINE, isActive: true, categoryId: true, category: { select: { status: true, processes: { select: { processId: true } } } }, processRates: { select: { processId: true } } } }),
     plannedMachines(db, pjos.flatMap((p) => p.workOrders.flatMap((w) => w.processes.map((s) => s.id)))),
   ]);
+  const categoryById = new Map((await db.machineCategory.findMany({ select: { id: true, code: true, name: true } })).map((c) => [c.id, c]));
   const cardById = new Map(cards.map((c) => [c.id, c]));
   const machineById = new Map(machines.map((m) => [m.id, m]));
   const view = ({ id, code, name, status }: { id: string; code: string; name: string; status: string }) => ({ id, code, name, status });
@@ -74,6 +77,12 @@ export async function pjoMachines(db: DbOrTx, pjoIds: string[]): Promise<Map<str
           .filter((m) => m.isActive && m.category.status === "ACTIVE" && m.category.processes.some((x) => x.processId === processId) && onCard(rule, m))
           .map((m) => ({ ...view(m), hasSpeed: m.processRates.some((r) => r.processId === processId) }));
       };
+      const categories = (seq: number, processId: string) => {
+        const { categoryId } = cardMachines(card, seq, processId);
+        const ids = new Set(available(seq, processId).map((m) => m.id));
+        const found = categoryId ? [categoryById.get(categoryId)] : machines.filter((m) => ids.has(m.id)).map((m) => categoryById.get(m.categoryId));
+        return [...new Set(found)].flatMap((c) => (c ? [{ code: c.code, name: c.name }] : []));
+      };
       const job = p.workOrders[0];
       if (job)
         return [
@@ -81,7 +90,7 @@ export async function pjoMachines(db: DbOrTx, pjoIds: string[]): Promise<Map<str
           job.processes.map((s) => {
             const own = s.assignedMachineId ? machineById.get(s.assignedMachineId) : undefined;
             const plan = (own && !s.allowSplit ? [] : (planned.get(s.id) ?? [])).filter((m) => m.id !== own?.id);
-            return { seq: s.seq, processId: s.processId, process: s.process.name, available: available(s.seq, s.processId), assigned: [...(own ? [own] : []), ...plan].map(view), chosen: false, locked: !!own };
+            return { seq: s.seq, processId: s.processId, process: s.process.name, categories: categories(s.seq, s.processId), available: available(s.seq, s.processId), assigned: [...(own ? [own] : []), ...plan].map(view), chosen: false, locked: !!own };
           }),
         ];
       const steps = card?.routine?.status === "ACTIVE" ? card.routine.steps : [];
@@ -90,7 +99,7 @@ export async function pjoMachines(db: DbOrTx, pjoIds: string[]): Promise<Map<str
         steps.map((s) => {
           const list = available(s.seq, s.processId);
           const row = p.machines.find((m) => m.seq === s.seq && m.processId === s.processId && list.some((x) => x.id === m.machine.id));
-          return { seq: s.seq, processId: s.processId, process: s.process.name, available: list, assigned: row ? [view(row.machine)] : [], chosen: !!row?.chosenById, locked: false };
+          return { seq: s.seq, processId: s.processId, process: s.process.name, categories: categories(s.seq, s.processId), available: list, assigned: row ? [view(row.machine)] : [], chosen: !!row?.chosenById, locked: false };
         }),
       ];
     }),

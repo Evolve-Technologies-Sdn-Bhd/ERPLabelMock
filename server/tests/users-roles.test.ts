@@ -207,6 +207,54 @@ describe("reference data", () => {
     expect(role.body.data.permissions).toEqual(["bom.view"]);
   });
 
+  it("gives a permission split off from an older one to the roles that hold the older one, and to no other", async () => {
+    await t.createAdmin();
+    const { syncReferenceData } = await import("../src/database/reference");
+    // As before the split: only the older keys exist, one of them no longer in the catalog.
+    await t.db.rolePermission.deleteMany({ where: { permissionKey: { startsWith: "core." } } });
+    await t.db.permission.deleteMany({ where: { key: { startsWith: "core." } } });
+    await t.db.permission.create({ data: { key: "planning.master.view", module: "planning", area: "Masters", description: "Old", sortOrder: 0 } });
+    const custom = await t.db.role.create({ data: { code: "CLERK", name: "Clerk", permissions: { create: [{ permissionKey: "bom.view" }, { permissionKey: "planning.master.view" }] } } });
+    const planner = await t.roleId("PRODUCTION_PLANNER");
+    await t.db.rolePermission.deleteMany({ where: { roleId: planner } });
+    await syncReferenceData(t.db);
+    const api = await t.login("admin");
+    const clerk = (await api.get(`/roles/${custom.id}`).expect(200)).body.data.permissions as string[];
+    expect(clerk).toEqual(expect.arrayContaining(["bom.view", "core.customer.view", "core.product.view", "core.machine.view", "core.device.view"]));
+    expect(clerk.filter((k) => k.endsWith(".manage"))).toEqual([]);
+    // Not offered or sent any more, and saving the role still works.
+    expect(clerk).not.toContain("planning.master.view");
+    expect((await api.get(`/roles/${planner}`)).body.data.permissions).toEqual([]);
+    await api.patch(`/roles/${custom.id}`, { permissions: clerk.filter((k) => k !== "core.customer.view") }).expect(200);
+    expect(await syncReferenceData(t.db)).toMatchObject({ grantsAdded: 0 });
+    expect((await api.get(`/roles/${custom.id}`)).body.data.permissions).not.toContain("core.customer.view");
+  });
+
+  it("lists every permission once, View first on its page", async () => {
+    const { PERMISSIONS } = await import("../src/modules/access/catalog");
+    expect(new Set(PERMISSIONS.map((p) => p.key)).size).toBe(PERMISSIONS.length);
+    const seen = new Set<string>();
+    for (const p of PERMISSIONS) {
+      const page = `${p.module}/${p.area}`;
+      if (p.key.endsWith(".view")) expect(seen.has(page), `${page} View first`).toBe(false);
+      seen.add(page);
+    }
+  });
+
+  it("lets one master be maintained without the others", async () => {
+    await t.createAdmin();
+    const admin = await t.login("admin");
+    await admin.post("/roles", { code: "CUST", name: "Customer clerk", permissions: ["core.customer.view", "core.customer.manage"] }).expect(201);
+    await t.createUser("clerk", ["CUST"]);
+    const clerk = await t.login("clerk");
+    await clerk.post("/master-data/customers", { code: "C1", name: "Customer one" }).expect(201);
+    await clerk.get("/master-data/customers").expect(200);
+    await clerk.post("/master-data/suppliers", { code: "S1", name: "Supplier one" }).expect(403);
+    await clerk.get("/planning/shifts").expect(403);
+    const overview = await clerk.get("/master-data/overview").expect(200);
+    expect(JSON.stringify(overview.body.data)).not.toContain("shift-calendar");
+  });
+
   it("numbers documents per sequence, restarting yearly sequences each year", async () => {
     const { nextNumber } = await import("../src/lib/numbering");
     const { nextArtNo } = await import("../src/modules/bom/art-no");

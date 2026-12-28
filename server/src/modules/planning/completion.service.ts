@@ -74,8 +74,8 @@ export async function completionCheck(db: DbOrTx, pjoId: string): Promise<Comple
   }
   for (const m of mrs) {
     const notIssued = m.lines.filter((l) => !lineBalances(l).remainingToIssue.isZero());
-    if (m.lines.every((l) => D(l.issuedQty).isZero())) warnings.push(`${m.mrsNo} (${m.workOrder.woNo}) was never issued. Completing closes it.`);
-    else if (notIssued.length) warnings.push(`${m.mrsNo} (${m.workOrder.woNo}): ${notIssued.length} material line(s) not fully issued. Completing closes it.`);
+    if (m.lines.every((l) => D(l.issuedQty).isZero())) warnings.push(`${m.mrsNo} (${m.workOrder!.woNo}) was never issued. Completing closes it.`);
+    else if (notIssued.length) warnings.push(`${m.mrsNo} (${m.workOrder!.woNo}): ${notIssued.length} material line(s) not fully issued. Completing closes it.`);
   }
 
   return {
@@ -98,7 +98,7 @@ export async function completionCheck(db: DbOrTx, pjoId: string): Promise<Comple
       mrsId: m.id,
       mrsNo: m.mrsNo,
       status: m.status,
-      woNo: m.workOrder.woNo,
+      woNo: m.workOrder!.woNo,
       lines: m.lines.map((l) => {
         const b = lineBalances(l);
         return {

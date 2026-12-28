@@ -81,12 +81,15 @@ describe("core overview", () => {
     const admin = await t.login("admin");
     await admin.post("/planning/processes", { code: "PRINT", name: "Printing" }).expect(201);
     await admin.post("/master-data/suppliers", { code: "S1", name: "Supplier one" }).expect(201);
-    await t.createUser("op1", ["PRODUCTION_OPERATOR"]); // bom.view only
+    // The handheld operator has no master page; a role with two of them sees those two.
+    await t.createUser("op0", ["PRODUCTION_OPERATOR"]);
+    await (await t.login("op0")).get("/master-data/overview").expect(403);
+    await admin.post("/roles", { code: "BUYER", name: "Buyer", permissions: ["core.product.view", "core.supplier.view"] }).expect(201);
+    await t.createUser("op1", ["BUYER"]);
     const op = await t.login("op1");
     const d = (await op.get("/master-data/overview").expect(200)).body.data;
     const pages = d.masters.map((m: { page: string }) => m.page);
-    expect(pages).toContain("product-master");
-    expect(pages).not.toContain("machine");
+    expect(pages).toEqual(["product-master", "part-group-master", "part-category-master", "supplier-master"]);
     expect(d.attention.every((a: Item) => pages.includes(a.page))).toBe(true);
     expect(d.changes.map((c: { page: string }) => c.page)).toEqual(["supplier-master"]);
 

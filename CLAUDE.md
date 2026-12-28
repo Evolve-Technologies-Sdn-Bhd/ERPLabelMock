@@ -185,6 +185,9 @@ its server tests run in four parts, each with its own MySQL, so they need nothin
   drawing of a label (black on white, text as large as fits), `printLabels()` the only
   way to print one. Machine / Job Order barcodes always hold the scanned code.
   Shipping labels freeze values and look when made.
+  **Shipping label format (2026-12-28, user request):** the customer's own form on 100 × 100 mm, template `SHIP-100` (default): layout `FORM` (`options.layout`:
+  title, one box, a "caption : value" line per field, QR bottom left; a field of size half prints small beside it). An empty entry keeps its caption.
+  QC checked by = who checked the lot out of OQC (employee no., else name), blank for a skipped lot; the QR holds the label no.
 - **One dashboard per module (2026-12-24, user request):** only MES calls it **Production Whiteboard** (`/`); Core (`/master-data`), Sales (`/sales`),
   WMS (`/wms`) and Configuration (`/system`) have a page **Dashboard**, first in their menu; Purchase gets one with its pages. All are listed in
   `DASHBOARDS` (`web/src/modules/dashboards/sources.tsx`: API path, permission, sections); `AreaDashboard` draws the pages, `components/dashboard.tsx`
@@ -311,7 +314,8 @@ its server tests run in four parts, each with its own MySQL, so they need nothin
   Put first; "auto schedule" in these notes = the same calculation. The plan still doesn't follow a breakdown, priority, shift or speed change by itself.
 - **Shopfloor pages (2026-12-28, user request):** one concept per page (`monitor-pages.tsx`); only Machine Downtime has two tabs, Breakdowns and Stops during a job (`?tab=stops`), so one table shows at a time. Machine Output Control = machines now, then one table
   of output (per machine also running hours, breakdown hours, utilisation). Check In/Check Out, Machine Downtime (Report breakdown there = the handheld's `BreakdownForm` in a window) and Machine Change
-  are their own menu pages; old `?tab=` links redirect (`OldOutputTabs`, router).
+  are their own menu pages. Menu order: Shopfloor = Check In/Check Out, Machine Change, Machine Output Control, Roll Tracking, Shift Handover;
+  **Maintenance** (own menu list) = Machine Downtime, Machine Maintenance; paths stay `/shopfloor/*`. Old `?tab=` links redirect (`OldOutputTabs`, router).
 - **Production time (2026-12-08, user request):** no production in a break,
   during a breakdown or outside the shifts. `workedSpans()` (`calendar.rules.ts`)
   is the one rule for sessions: timeline, session list and utilisation use it
@@ -358,6 +362,13 @@ its server tests run in four parts, each with its own MySQL, so they need nothin
   delivery check and the machine-down notification ask for a machine change. Only a machine change or a cut queue on another machine moves it. A step without a
   machine at release is left to the schedule, like samples and older split orders. The list has Available machines and Assigned machine, each with its filter.
   `server/tests/machine-assignment.test.ts`.
+- **MRS from the draft on, material checked again at release (2026-12-28, user request):** order of the flow: Part Code, quotation, Master Card, sales order, draft
+  Production Job Order (machine category, assigned machine and MRS, also on the printed order), release, production. The MRS of a one-job order is made with the draft and
+  sent to the WMS (`syncOrderMrs()`, `planning/material.service.ts`): `pjoId` set, `workOrderId` null until the release gives it the job. The WMS may check, book and buy; **nothing is issued before
+  the release** (`PJO_NOT_RELEASED`). It follows the order's quantity (over-booking goes back, `requestChanged()`), another label = a new MRS, cancelling gives the stock back. The order of an MRS: `orderOfMrs()` /
+  `mrsOfOrder()` (`wms/mrs-order.ts`), never `workOrder.pjo`. Samples and split orders make their MRS as before. At release `orderMaterial()` compares the need with what is booked for it or free: short **and** starting or due within
+  24 hours (`startsOrDueSoon()`; due tomorrow counts) = `MATERIAL_NOT_READY` until the planner gives a later start date (`startDate`, no plan starts it before, Put first lifts it; the dialog suggests that day's machines, `GET …/release-check`) or a
+  reason (audit trail). More time left = only shown. The start gate is unchanged: no job starts without material. `server/tests/draft-material.test.ts`.
 - **A Job Order step belongs to a machine (2026-12-09, user request):**
   `machine-lock.ts` is the one rule: started / confirmed at release / moved → that machine; in the
   applied plan → the planned machine; else the machines ticked on the Master Card, or its category. Any other
@@ -471,6 +482,11 @@ its server tests run in four parts, each with its own MySQL, so they need nothin
   `server/src/modules/access/catalog.ts`. Never check role names. New key →
   catalog + role templates; `db:seed` grants new keys to template roles once.
   Never let an actor grant permissions they lack (`missingForGrant`).
+  **Role setup (2026-12-28, user request):** the editor shows the catalog as it stands: a tab per menu (`module`), a row per page (`area`, its name on screen),
+  tick boxes with a few plain words (`description`), never a key. Every page in the menu has its own View, first in its area; ticking an action ticks it. The **Handheld** tab lists every
+  handheld task again (`handheld: [group, words]`) with the same key: one rule for both screens. New page or handheld task = add it there. A key split off
+  from an older one names it in `from`: `db:seed` gives it to every role that holds the older one. Core masters are `core.<master>.view / .manage` (Product Master is maintained with
+  `bom.material.manage`); a list other forms pick from stays readable for them without the page (`VIEW` in `references.routes.ts`).
 - **Audit:** `recordAudit(tx, req.ctx, …)` inside the same transaction as the
   change. `audit_log` is append-only (DB triggers). Never put passwords,
   tokens or secrets in audit rows or logs (`REDACT_PATHS`).

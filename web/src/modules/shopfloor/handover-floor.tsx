@@ -30,6 +30,7 @@ const clock = (v: string) => new Date(v).toLocaleTimeString("en-MY", { hour: "2-
 const at = (v: string, ref?: string) => (ref && new Date(v).toDateString() === new Date(ref).toDateString() ? clock(v) : formatDateTime(v));
 const cap = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
 const OUTPUT_CONTROL = "/shopfloor/machine-output-control";
+const DOWNTIME = "/shopfloor/machine-downtime";
 
 /** A record reference: a link on the desktop, plain text where links would leave the screen (handheld). */
 function Ref({ to, links, children }: { to: string | null | undefined; links: boolean; children: ReactNode }) {
@@ -98,7 +99,7 @@ export function HandoverFloorView({ floor, links = true }: { floor: HandoverFloo
                 <li key={b.id} className="flex items-start justify-between gap-3 py-1.5">
                   <span>
                     <span className="font-medium">{b.machine}</span>{" "}
-                    <Ref to={`${OUTPUT_CONTROL}?tab=breakdowns`} links={links}>
+                    <Ref to={DOWNTIME} links={links}>
                       {b.breakdownNo}
                     </Ref>
                     , {humanize(b.reason)}
@@ -113,7 +114,7 @@ export function HandoverFloorView({ floor, links = true }: { floor: HandoverFloo
               {s.stops.map((d) => (
                 <li key={`${d.machineId}-${d.startedAt}`} className="flex items-start justify-between gap-3 py-1.5">
                   <span>
-                    <Ref to={`${OUTPUT_CONTROL}?tab=stops`} links={links}>
+                    <Ref to={DOWNTIME} links={links}>
                       {d.machine}
                     </Ref>{" "}
                     stopped: {d.reason}
@@ -139,7 +140,7 @@ export function HandoverFloorView({ floor, links = true }: { floor: HandoverFloo
               <li key={d.breakdownNo} className="flex items-start justify-between gap-3 py-1.5">
                 <span>
                   <span className="font-medium">{d.machine}</span>{" "}
-                  <Ref to={d.id ? `${OUTPUT_CONTROL}?tab=breakdowns` : null} links={links}>
+                  <Ref to={d.id ? DOWNTIME : null} links={links}>
                     {d.breakdownNo}
                   </Ref>
                   , {humanize(d.reason)}

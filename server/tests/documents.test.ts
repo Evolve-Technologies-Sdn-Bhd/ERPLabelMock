@@ -86,7 +86,7 @@ describe("document templates", () => {
     await a.post("/planning/machines", { code: "FP-011", name: "Flexo 11", categoryId: mc }).expect(201);
     const fp1 = (await a.post("/planning/machines", { code: "FP-01", name: "Flexo 1", categoryId: mc }).expect(201)).body.data.id;
     const found = (await a.get("/dashboard/find?q=FP-01").expect(200)).body.data;
-    expect(found[0]).toMatchObject({ type: "Machine", label: "FP-01", path: `/shopfloor/machine-output-control?tab=history&machineId=${fp1}` });
+    expect(found[0]).toMatchObject({ type: "Machine", label: "FP-01", path: `/shopfloor/check-in-out?machineId=${fp1}` });
     expect(found.map((h: { label: string }) => h.label)).toContain("FP-011");
   });
 });

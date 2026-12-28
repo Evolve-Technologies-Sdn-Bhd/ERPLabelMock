@@ -392,27 +392,34 @@ function LabelsTab() {
   );
 }
 
-/** A shipping label as frozen when it was made. */
+/** A shipping label as the server says it prints: as made, or for a reprint in the default template of today. */
 const shipLabel = (d: LabelData): LabelContent => ({ type: "SHIPPING", widthMm: d.widthMm, heightMm: d.heightMm, fields: d.fields, values: d as unknown as Record<string, string>, barcode: d.barcode, barcodeValue: d.barcodeValue, options: d.options ?? DEFAULT_OPTIONS, companyName: d.companyName });
 
 export function PrintDialog({ ids, onClose }: { ids: string[]; onClose: () => void }) {
   const { can } = useAuth();
   const toast = useToast();
-  const labels = useLabels({ page: 1, ids: ids.join(","), pageSize: 500 });
+  const labels = useLabels({ page: 1, ids: ids.join(","), pageSize: 500, forPrint: "yes" });
   const [reason, setReason] = useState("");
   const { field, handle } = useFormError();
-  const rows = (labels.data?.data ?? []).filter((l) => ids.includes(l.id));
+  // Kept while printing: once marked as printed, the list answers with the look of a reprint.
+  const [sent, setSent] = useState<ShippingLabelRow[] | null>(null);
+  const rows = sent ?? (labels.data?.data ?? []).filter((l) => ids.includes(l.id));
   const reprint = rows.some((l) => l.printCount > 0);
   const area = useRef<HTMLDivElement>(null);
   const mark = useQcMutation(() => api.post<{ printed: number; reprinted: number }>("/qc/labels/print", { ids, reason: reason || null }));
-  const print = () =>
+  const print = () => {
+    setSent(rows);
     mark.mutate(undefined, {
       onSuccess: () => {
         if (area.current) printLabels(area.current);
         toast.success(`${ids.length} label${ids.length === 1 ? "" : "s"} sent to print.`);
       },
-      onError: handle,
+      onError: (e) => {
+        setSent(null);
+        handle(e);
+      },
     });
+  };
   return (
     <Dialog
       open
@@ -423,7 +430,7 @@ export function PrintDialog({ ids, onClose }: { ids: string[]; onClose: () => vo
       footer={
         <>
           <Button onClick={onClose}>Close</Button>
-          <Button variant="primary" icon={<Printer className="size-4" />} onClick={print} loading={mark.isPending} disabled={reprint && (!can("qc.label.reprint") || !reason.trim())}>
+          <Button variant="primary" icon={<Printer className="size-4" />} onClick={print} loading={mark.isPending} disabled={rows.length < ids.length || reprint && (!can("qc.label.reprint") || !reason.trim())}>
             {reprint ? "Reprint" : "Print"}
           </Button>
         </>
@@ -431,7 +438,7 @@ export function PrintDialog({ ids, onClose }: { ids: string[]; onClose: () => vo
     >
       {reprint && (
         <div className="mb-4 space-y-2">
-          <p className="rounded-md bg-warning-soft px-3 py-2 text-sm text-warning">Some of these labels were printed before. A reprint is recorded with its reason.</p>
+          <p className="rounded-md bg-warning-soft px-3 py-2 text-sm text-warning">Some of these labels were printed before. A reprint uses today's default label template with the same label no., quantity and values, and is recorded with its reason.</p>
           {can("qc.label.reprint") ? (
             <Field label="Reason for reprint" required error={field("reason")}>{(p) => <Textarea {...p} rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />}</Field>
           ) : (

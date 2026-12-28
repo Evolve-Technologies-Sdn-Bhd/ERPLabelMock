@@ -184,7 +184,8 @@ its server tests run in four parts, each with its own MySQL, so they need nothin
   `web/src/modules/labels/config.ts` (keep them the same). `LabelPaper` is the only
   drawing of a label (black on white, text as large as fits), `printLabels()` the only
   way to print one. Machine / Job Order barcodes always hold the scanned code.
-  Shipping labels freeze values and look when made.
+  Shipping labels freeze values and look when made. **A reprint takes the look of the default template of today** (2026-12-28, user request): `reprintData()`
+  (`qc/label-reprint.ts`, `GET /qc/labels?forPrint=yes`); no., quantity and frozen values stay, only an entry the label never had is filled from the order.
   **Shipping label format (2026-12-28, user request):** the customer's own form on 100 × 100 mm, template `SHIP-100` (default): layout `FORM` (`options.layout`:
   title, one box, a "caption : value" line per field, QR bottom left; a field of size half prints small beside it). An empty entry keeps its caption.
   QC checked by = who checked the lot out of OQC (employee no., else name), blank for a skipped lot; the QR holds the label no.

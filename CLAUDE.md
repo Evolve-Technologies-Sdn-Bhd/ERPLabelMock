@@ -558,7 +558,7 @@ its server tests run in four parts, each with its own MySQL, so they need nothin
   the machine is never taken from the plan or the pinned handheld, and a machine screen opens only on its own label (`scannedMachine`, `MachineGate`; forgotten on the start screen).
   Material: EPC, or Material Code then the lot (`UnitScan`, `GET …/handheld/lines/:id/unit/:code` refuses the barcode of anything else). Backup in `ScanBox`: "Can't scan" = the whole
   code typed with a reason, "The unit has no label" = a reason; both are kept in the audit trail (`CODE_TYPED`, `POST …/handheld/typed`) before going on. Reasons, defects, quantities and
-  results stay chosen. Still tapped: lots waiting at IQC / OQC, and the material search when a lot is received (nothing of ours is on it yet). The web journeys (`InHandheld` = false) still choose.
+  results stay chosen. A waiting IQC / OQC lot opens by its inspection no. (barcode of the printed report) or, at OQC, its Job Order. Still tapped: the material search when a lot is received (nothing of ours is on it yet). The web journeys (`InHandheld` = false) still choose.
   New notification = say its handheld screen in `links.ts`. Not built (needs the user's decision): badge / PIN sign-in, saving on the device while offline.
 - **Frontend:** call the API only through `api` (`web/src/lib/api.ts`, adds
   CSRF + device id). Auth state only in `useAuth()` (memory, not persisted).

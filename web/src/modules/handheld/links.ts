@@ -8,7 +8,8 @@ export function handheldLink(n: Notification): string | null {
   if (n.key.startsWith("sho-")) return "/hh/handover";
   if (n.key.startsWith("mrs-cancelled-")) return `/hh/material/return?code=${encodeURIComponent(n.record)}`;
   if (n.key.startsWith("mrs-")) return `/hh/material/issue?code=${encodeURIComponent(n.record)}`;
+  // The lot itself is opened by scanning it there.
   const lot = /^\/qc\/(iqc|oqc)-check-in-out\/([^/?]+)/.exec(n.path);
-  if (lot) return `/hh/qc/${lot[1]}?insp=${lot[2]}`;
+  if (lot) return `/hh/qc/${lot[1]}`;
   return null;
 }

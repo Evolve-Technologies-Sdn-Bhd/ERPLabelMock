@@ -6,20 +6,21 @@ import { Badge, Button, Dialog, Spinner } from "@/components/ui";
 import { api, qs } from "@/lib/api";
 import { cn, formatQty } from "@/lib/utils";
 import { SUPPLIER_NAMES_LIST, SupplierNameOptions, useMasterHint } from "@/modules/master-data/reference-pickers";
-import { DISPOSITION_LABEL, DISPOSITIONS, useDefects, useInspections, isReleased, useOqcCandidates, type Disposition, type InspectionDetail, type QcType } from "@/modules/qc/api";
+import { DISPOSITION_LABEL, DISPOSITIONS, useDefects, useInspections, isReleased, useOqcCandidates, type InspectionRow, type Disposition, type InspectionDetail, type QcType } from "@/modules/qc/api";
 import { attachPhotos, PhotoPicker } from "@/modules/qc/photos";
 import { useAuth } from "@/stores/auth";
 import { useToast } from "@/stores/toast";
 import { ScreenTitle, useListPath } from "./handheld-home";
 import { ScanBox } from "./scan-box";
-import { sameCode } from "./scanned";
+import { signal } from "./feedback";
+import { sameCode, scanError } from "./scanned";
 import { TxButton, TxError, useTransaction } from "./transaction";
 import { Actions, Alert, allowLeave, Big, CheckCard, ErrorPanel, FormScreen, GuardForm, Loading, NumberInput, Panel, PassTiles, QtyInput, RowButton, RowInfo, Section, StepBar, TextInput, Tile } from "./ui";
 import { useSteps } from "./use-params";
 
 /**
  * Quality on the handheld. Both screens start with the lots that wait (an inspection
- * left halfway is found again there); ?do= checks a new lot in, ?insp= is one lot,
+ * left halfway is found again there), opened by scanning the inspection no. or the Job Order; ?do= checks a new lot in, ?insp= is one lot,
  * shown by its status: checks and Check Out, then the result and the decision.
  *   IQC: part → lot → Check In → checks and defects → Check Out → result, decide
  *   OQC: offer a Job Order (scan / pick) → the same
@@ -83,6 +84,25 @@ function Waiting({ type }: { type: QcType }) {
   const steps = useSteps();
   const open = useInspections(type, { page: 1, pageSize: 100, view: "open" });
   const t = TITLE[type];
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const scan = async (code: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const { data } = await api.list<InspectionRow>(`/qc/${type.toLowerCase()}${qs({ page: 1, pageSize: 100, view: "open", q: code })}`);
+      const found = data.filter((l) => sameCode(l.inspNo, code) || (!!l.workOrder && sameCode(l.workOrder.woNo, code)));
+      if (!found.length) throw new Error(`No waiting ${type} lot for ${code.toUpperCase()}.`);
+      if (found.length > 1) throw new Error(`${code.toUpperCase()} has ${found.length} waiting lots. Scan the inspection no.: ${found.map((l) => l.inspNo).join(", ")}.`);
+      signal(true);
+      steps.open({ insp: found[0]!.id });
+    } catch (e) {
+      signal(false);
+      setError(scanError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <div className="space-y-5">
       <ScreenTitle icon={t.icon} title={t.title} onBack={() => navigate(listPath)} />
@@ -91,14 +111,15 @@ function Waiting({ type }: { type: QcType }) {
           {t.add}
         </Button>
       )}
+      <ScanBox label={type === "IQC" ? "Scan the inspection no." : "Scan the inspection no. or Job Order"} placeholder={`e.g. ${type}-2026-00001`} onScan={(c) => void scan(c)} busy={busy} />
+      {error && <Alert tone="danger">{error}</Alert>}
       <Section title="Waiting lots">
         {open.data ? (
           open.data.data.length ? (
             <div className="grid gap-2 md:grid-cols-2">
               {open.data.data.map((l) => (
-                <RowButton
+                <RowInfo
                   key={l.id}
-                  onClick={() => steps.open({ insp: l.id })}
                   title={type === "IQC" ? `${l.part?.code ?? ""}, lot ${l.lotRef ?? ""}` : (l.workOrder?.woNo ?? l.inspNo)}
                   sub={`${l.inspNo}, ${formatQty(l.qty)} ${l.uom}${type === "OQC" ? `, ${l.workOrder?.fatherCode ?? ""}` : ""}`}
                   aside={<Badge tone={l.status === "IN_INSPECTION" ? "info" : "warning"}>{l.status === "IN_INSPECTION" ? "To inspect" : "To decide"}</Badge>}

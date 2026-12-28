@@ -27,7 +27,7 @@ export function MachineDownNote({ m, onLeave }: { m: DownMachine; onLeave: () =>
           {known ? `Expected back ${when(ms(m.expectedReadyAt!))}.` : m.estimatePassed ? `It was expected back ${when(ms(m.expectedReadyAt!))}; enter a new time.` : m.breakdown ? "No repair time entered, so the schedule does not use this machine." : "The schedule does not use this machine."}
       </p>
       <div className="flex flex-wrap gap-2 empty:hidden">
-        {m.breakdown && can("shopfloor.breakdown.release") && (
+        {m.breakdown && can("shopfloor.breakdown.expected") && (
           <Button size="sm" onClick={() => setEstimate(true)}>
             {m.expectedReadyAt ? "Change repair time" : "Enter repair time"}
           </Button>

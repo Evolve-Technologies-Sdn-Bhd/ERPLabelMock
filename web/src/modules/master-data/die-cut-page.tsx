@@ -89,7 +89,7 @@ export function DieCutPage() {
       header: "Condition",
       cell: (d) => (d.status === "ACTIVE" ? <Badge tone={conditionTone(d.condition)}>{DIE_CONDITION_LABEL[d.condition]}</Badge> : <StatusBadge kind="record" value={d.status} />),
     },
-    ...(manage
+    ...(can("core.tooling.status")
       ? [
           {
             key: "actions",
@@ -118,7 +118,7 @@ export function DieCutPage() {
         description="Every cutting die: its label size, layout, condition and where it is kept."
         crumbs={[{ label: "Master Data" }, { label: "Die Cut Master" }]}
         actions={
-          manage && (
+          can("core.tooling.create") && (
             <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setEditing("new")}>
               New die
             </Button>

@@ -36,7 +36,7 @@ export function RoutineMasterPage() {
         title="Routine Master"
         description="Standard process orders for a label. Changing one doesn't affect Job Orders already created."
         crumbs={[{ label: "Master Data" }, { label: "Routine Master" }]}
-        actions={manage && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setEditing("new")}>New routine</Button>}
+        actions={can("shopfloor.routine.create") && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setEditing("new")}>New routine</Button>}
       />
       <DataTable tools columns={columns} rows={list.data} rowKey={(r) => r.id} loading={list.isPending} error={list.error} onRetry={() => void list.refetch()} onRowClick={manage ? setEditing : undefined} empty={<p className="px-4 py-12 text-center text-sm text-muted">No routines yet.</p>} />
       {editing && <RoutineDialog routine={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
@@ -45,6 +45,7 @@ export function RoutineMasterPage() {
 }
 
 function RoutineDialog({ routine, onClose }: { routine: Routine | null; onClose: () => void }) {
+  const { can } = useAuth();
   const toast = useToast();
   const processes = useProcesses("ACTIVE");
   const [form, setForm] = useState({ code: routine?.code ?? "", name: routine?.name ?? "", description: routine?.description ?? "", status: routine?.status ?? "ACTIVE" });
@@ -106,7 +107,7 @@ function RoutineDialog({ routine, onClose }: { routine: Routine | null; onClose:
         {routine && (
           <Field label="Status">
             {(p) => (
-              <Select {...p} value={form.status} onChange={set("status")}>
+              <Select {...p} value={form.status} disabled={!can("shopfloor.routine.status")} onChange={set("status")}>
                 <option value="ACTIVE">Active</option>
                 <option value="INACTIVE">Inactive</option>
               </Select>

@@ -47,7 +47,7 @@ interface RateRow {
 
 export function MachineRatesDialog({ machine, onClose }: { machine: Machine; onClose: () => void }) {
   const { can } = useAuth();
-  const manage = can("core.machine.manage");
+  const manage = can("core.machine.speed");
   const toast = useToast();
   const data = useMachineRates(machine.id);
   const uoms = useUoms();
@@ -183,7 +183,7 @@ export function ShiftCalendarPage() {
     { key: "net", header: "Working time", cell: (s) => hours(s.netMinutes) },
     { key: "days", header: "Days", hideOnMobile: true, cell: (s) => weekdayLabel(s.weekdays) },
     { key: "status", header: "Status", cell: (s) => <StatusBadge kind="record" value={s.status} /> },
-    ...(manage
+    ...(can("core.calendar.status")
       ? [
           {
             key: "act",
@@ -204,7 +204,7 @@ export function ShiftCalendarPage() {
         title="Shift Calendar"
         description="When the plant works. The schedule only plans jobs inside these hours."
         crumbs={[{ label: "Master Data" }, { label: "Shift Calendar" }]}
-        actions={manage && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setEditing("new")}>New shift</Button>}
+        actions={can("core.calendar.create") && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setEditing("new")}>New shift</Button>}
       />
       <div className="space-y-4">
         <DataTable
@@ -217,7 +217,7 @@ export function ShiftCalendarPage() {
           onRowClick={manage ? setEditing : undefined}
           empty={<p className="px-4 py-12 text-center text-sm text-muted">No shifts yet. Add the plant's shifts so the schedule knows the working time.</p>}
         />
-        <WorkingTime shifts={shifts.data ?? []} manage={manage} />
+        <WorkingTime shifts={shifts.data ?? []} manage={can("core.calendar.day")} />
       </div>
       {editing && <ShiftDialog shift={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
     </>

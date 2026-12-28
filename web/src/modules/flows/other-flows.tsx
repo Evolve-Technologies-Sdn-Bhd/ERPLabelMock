@@ -96,12 +96,12 @@ function WizardFlow({ flow, permission, children }: { flow: SystemFlow; permissi
 }
 
 export const NewProductFlow = ({ flow }: { flow: SystemFlow }) => (
-  <WizardFlow flow={flow} permission="bom.product.manage">
+  <WizardFlow flow={flow} permission="bom.product.create">
     <ProductOnboardingPage />
   </WizardFlow>
 );
 export const ReceiveMaterialFlow = ({ flow }: { flow: SystemFlow }) => (
-  <WizardFlow flow={flow} permission="qc.iqc.inspect">
+  <WizardFlow flow={flow} permission="qc.iqc.checkin">
     <IqcReceivingJourney />
   </WizardFlow>
 );
@@ -221,10 +221,10 @@ export function HoldCancelFlow({ flow }: { flow: SystemFlow }) {
             </InlineStep>
           ) : (
             <Card title="What do you want to do?">
-              {!can("planning.jo.hold") && <p className="mb-3 text-sm text-muted">Your role can't hold Job Orders.</p>}
+              {!can("planning.jo.hold") && !can("planning.jo.unhold") && <p className="mb-3 text-sm text-muted">Your role can't hold Job Orders.</p>}
               <div className="flex flex-wrap gap-2">
                 {wo.data.status === "ON_HOLD" ? (
-                  <Button variant="primary" disabled={!can("planning.jo.hold")} onClick={() => p.set({ action: "unhold" })}>
+                  <Button variant="primary" disabled={!can("planning.jo.unhold")} onClick={() => p.set({ action: "unhold" })}>
                     Release hold
                   </Button>
                 ) : (
@@ -232,7 +232,7 @@ export function HoldCancelFlow({ flow }: { flow: SystemFlow }) {
                     Put on hold
                   </Button>
                 )}
-                <Button variant="danger" disabled={!can("planning.jo.release") || !["PLANNED", "RELEASED"].includes(wo.data.status)} onClick={() => p.set({ action: "cancel" })}>
+                <Button variant="danger" disabled={!can("planning.jo.cancel") || !["PLANNED", "RELEASED"].includes(wo.data.status)} onClick={() => p.set({ action: "cancel" })}>
                   Cancel Job Order
                 </Button>
               </div>

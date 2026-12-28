@@ -296,17 +296,16 @@ export function HandheldRolls() {
     if (c.toUpperCase() === code.toUpperCase()) void found.refetch();
     else steps.open({ code: c, do: null }, !!code);
   };
-  const manage = can("shopfloor.roll.manage");
   const buttons: { a: RollAction; label: string; icon: typeof Play; show: boolean }[] = roll
     ? [
-        { a: "USE", label: "Use on next process", icon: Play, show: roll.status === "OPEN" },
-        { a: "MOVE", label: "Move", icon: MoveRight, show: roll.status === "OPEN" || roll.status === "HOLD" },
-        { a: "HOLD", label: "Hold", icon: Hand, show: roll.status === "OPEN" },
-        { a: "RELEASE", label: "Release", icon: Unlock, show: roll.status === "HOLD" },
+        { a: "USE", label: "Use on next process", icon: Play, show: roll.status === "OPEN" && can("shopfloor.roll.use") },
+        { a: "MOVE", label: "Move", icon: MoveRight, show: (roll.status === "OPEN" || roll.status === "HOLD") && can("shopfloor.roll.move") },
+        { a: "HOLD", label: "Hold", icon: Hand, show: roll.status === "OPEN" && can("shopfloor.roll.hold") },
+        { a: "RELEASE", label: "Release", icon: Unlock, show: roll.status === "HOLD" && can("shopfloor.roll.release") },
       ]
     : [];
 
-  if (roll && manage && buttons.some((b) => b.show && b.a === action))
+  if (roll && buttons.some((b) => b.show && b.a === action))
     return (
       <RollActionForm
         key={action}
@@ -341,7 +340,7 @@ export function HandheldRolls() {
             <Badge tone={ROLL_STATUS[roll.status][1]}>{ROLL_STATUS[roll.status][0]}</Badge>
           </div>
           <Big label={roll.location ? `At ${roll.location}` : "No location"} value={roll.qty} unit={roll.uom} strong />
-          {manage && (
+          {buttons.some((b) => b.show) && (
             <div className="grid gap-2">
               {buttons
                 .filter((b) => b.show)

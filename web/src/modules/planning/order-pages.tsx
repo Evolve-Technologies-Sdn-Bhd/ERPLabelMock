@@ -25,7 +25,7 @@ import { PjoCompletionCard } from "./completion-pages";
 import { SampleNotice } from "@/modules/sample/sample-link";
 import { ApproveRejectDialog } from "./approve-reject-dialog";
 import { CorrectOutputDialog } from "./correct-output-dialog";
-import { AuthorizeDialog, ChangeMachineDialog, EarlyStartDialog, JobOrderDialog } from "./order-dialogs";
+import { AUTHORIZE, AuthorizeDialog, ChangeMachineDialog, EarlyStartDialog, JobOrderDialog } from "./order-dialogs";
 import { localDay } from "./ops-api";
 import { canPutFirst, PriorityDialog, PutFirst } from "./schedule-page";
 
@@ -608,12 +608,12 @@ export function PjoDetailPage() {
                 <Button variant={p.status === "RELEASED" ? "primary" : "secondary"}>{p.status === "RELEASED" ? "Finish order" : "Finish summary"}</Button>
               </Link>
             )}
-            {p.status === "DRAFT" && !p.splitJobs && can("planning.pjo.create") && (
+            {p.status === "DRAFT" && !p.splitJobs && can("planning.pjo.edit") && (
               <Button icon={<Pencil className="size-4" />} onClick={() => setDialog("edit")}>
                 Edit
               </Button>
             )}
-            {open && can("planning.pjo.release") && <Button onClick={() => setDialog("cancel")}>Cancel order</Button>}
+            {open && can("planning.pjo.cancel") && <Button onClick={() => setDialog("cancel")}>Cancel order</Button>}
             {p.status === "DRAFT" && can("planning.pjo.release") && (
               <Button variant="primary" onClick={() => setDialog("release")}>
                 Release
@@ -648,7 +648,7 @@ export function PjoDetailPage() {
                 <Info label="Available machines"><StepMachines steps={p.machines} show={(s) => <Available step={s} />} /></Info>
                 <Info label="Assigned machine">
                   <StepMachines steps={p.machines} show={(s) => <><Assigned step={s} />{s.assigned.length > 0 && <span className="text-muted">{s.chosen ? " (chosen by the planner)" : " (automatic)"}</span>}</>} />
-                  {can("planning.pjo.release") && (
+                  {can("planning.pjo.machine") && (
                     <Button size="sm" className="mt-2" onClick={() => setDialog("machines")}>
                       Change machines
                     </Button>
@@ -799,7 +799,7 @@ export function JobOrderDetailPage() {
 
 /** `embedded`: the work part only, inside the page of its order. */
 function JobOrderDetail({ wo, refetch, embedded }: { wo: WoView; refetch: () => void; embedded?: boolean }) {
-  const { can } = useAuth();
+  const { can, canAny } = useAuth();
   const [params, setParams] = useSearchParams();
   const tab = (["journey", "conversion", "reconciliation"] as const).find((t) => t === params.get("tab")) ?? "route";
   const [dialog, setDialog] = useState<WoDialog | null>(null);
@@ -816,18 +816,18 @@ function JobOrderDetail({ wo, refetch, embedded }: { wo: WoView; refetch: () => 
             <Button icon={<BarcodeIcon className="size-4" />} onClick={() => setDialog({ kind: "barcode" })}>
               Barcode
             </Button>
-            {wo.status === "PLANNED" && can("planning.jo.create") && (
+            {wo.status === "PLANNED" && can("planning.jo.edit") && (
               <Button icon={<Pencil className="size-4" />} onClick={() => setDialog({ kind: "edit" })}>
                 Edit
               </Button>
             )}
             {workable && can("planning.jo.hold") && <Button onClick={() => setDialog({ kind: "hold" })}>Put on hold</Button>}
-            {wo.status === "ON_HOLD" && can("planning.jo.hold") && <Button onClick={() => setDialog({ kind: "unhold" })}>Release hold</Button>}
+            {wo.status === "ON_HOLD" && can("planning.jo.unhold") && <Button onClick={() => setDialog({ kind: "unhold" })}>Release hold</Button>}
             {can("planning.schedule.urgent") && canPutFirst(wo) && <Button onClick={() => setDialog({ kind: "first" })}>Put first</Button>}
-            {wo.status !== "COMPLETED" && wo.status !== "CANCELLED" && can("planning.jo.release") && (
+            {wo.status !== "COMPLETED" && wo.status !== "CANCELLED" && (
               <>
-                {wo.status !== "PLANNED" && <Button onClick={() => setDialog({ kind: "priority" })}>Priority</Button>}
-                {!single && (wo.status === "PLANNED" || wo.status === "RELEASED") && <Button onClick={() => setDialog({ kind: "cancel" })}>Cancel</Button>}
+                {wo.status !== "PLANNED" && can("planning.jo.priority") && <Button onClick={() => setDialog({ kind: "priority" })}>Priority</Button>}
+                {!single && can("planning.jo.cancel") && (wo.status === "PLANNED" || wo.status === "RELEASED") && <Button onClick={() => setDialog({ kind: "cancel" })}>Cancel</Button>}
               </>
             )}
             {wo.status === "PLANNED" && can("planning.jo.release") && (
@@ -937,7 +937,7 @@ function JobOrderDetail({ wo, refetch, embedded }: { wo: WoView; refetch: () => 
               current={p.seq === wo.currentSeq}
               open={workable || wo.status === "ON_HOLD"}
               onApproveReject={can("shopfloor.reject.approve") ? () => setDialog({ kind: "reject", step: p }) : undefined}
-              onAuthorize={workable && p.status !== "COMPLETED" && can("shopfloor.process.authorize") ? () => setDialog({ kind: "authorize", step: p }) : undefined}
+              onAuthorize={workable && p.status !== "COMPLETED" && canAny(...AUTHORIZE) ? () => setDialog({ kind: "authorize", step: p }) : undefined}
               onChange={
                 (workable || wo.status === "ON_HOLD") && !!(p.assignedMachine ?? p.plannedMachine) && p.status !== "COMPLETED" && p.status !== "RUNNING" && !p.pendingMachineChange && (can("shopfloor.machine.change") || can("shopfloor.machine.change.approve"))
                   ? () => setDialog({ kind: "change", step: p })

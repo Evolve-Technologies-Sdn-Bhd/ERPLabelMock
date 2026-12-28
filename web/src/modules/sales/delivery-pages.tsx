@@ -78,7 +78,7 @@ export function DeliveryDetailPage() {
   if (order.error) return <ErrorState error={order.error} onRetry={() => void order.refetch()} />;
   const x = order.data;
   const cartons = x.lines.reduce((n, l) => n + l.cartons.length, 0);
-  const draft = x.status === "DRAFT" && can("sales.delivery.manage");
+  const draft = x.status === "DRAFT";
   const close = () => setDialog(null);
   const columns: Column<DeliveryLine>[] = [
     {
@@ -115,9 +115,9 @@ export function DeliveryDetailPage() {
         actions={
           draft && (
             <>
-              <Button onClick={() => setDialog("cancel")}>Cancel delivery</Button>
-              <Button onClick={() => setDialog("edit")}>Edit</Button>
-              <Button variant="primary" icon={<Send className="size-4" />} disabled={!cartons} onClick={() => setDialog("issue")}>Issue</Button>
+              {can("sales.delivery.cancel") && <Button onClick={() => setDialog("cancel")}>Cancel delivery</Button>}
+              {can("sales.delivery.manage") && <Button onClick={() => setDialog("edit")}>Edit</Button>}
+              {can("sales.delivery.issue") && <Button variant="primary" icon={<Send className="size-4" />} disabled={!cartons} onClick={() => setDialog("issue")}>Issue</Button>}
             </>
           )
         }

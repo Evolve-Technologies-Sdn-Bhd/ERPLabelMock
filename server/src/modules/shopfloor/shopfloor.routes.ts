@@ -229,7 +229,7 @@ export function shopfloorRoutes(deps: Deps) {
   });
 
   // ----- Handheld: transactions (idempotent) ------------------------------------
-  r.post("/check-in", RECORD, async (req, res) => {
+  r.post("/check-in", requirePermission("shopfloor.session.checkin"), async (req, res) => {
     const input = body(req, z.object({ machineId: z.uuid(), workOrderId: z.uuid(), clientTxnId: txnId }));
     const result = await svc.idempotent(db, actor(req), input.clientTxnId, "CHECK_IN", (tx) => svc.checkIn(tx, actor(req), input, deps.now()));
     res.status(result.replayed ? 200 : 201).json(ok(result));
@@ -258,7 +258,7 @@ export function shopfloorRoutes(deps: Deps) {
     res.status(result.replayed ? 200 : 201).json(ok(result));
   });
 
-  r.post("/sessions/:id/check-out", RECORD, async (req, res) => {
+  r.post("/sessions/:id/check-out", requirePermission("shopfloor.session.checkout"), async (req, res) => {
     const { id } = params(req, idParam);
     const input = body(
       req,
@@ -291,12 +291,12 @@ export function shopfloorRoutes(deps: Deps) {
   });
 
   // ----- Maintenance & machine status ------------------------------------------
-  r.post("/breakdowns/:id/maintenance", requirePermission("shopfloor.breakdown.release"), async (req, res) => {
+  r.post("/breakdowns/:id/maintenance", requirePermission("shopfloor.breakdown.repair"), async (req, res) => {
     const { id } = params(req, idParam);
     const { note, expectedReadyAt } = body(req, z.object({ note: text(500), expectedReadyAt: z.iso.datetime().transform((s) => new Date(s)).nullish() }));
     res.json(ok(await db.$transaction((tx) => svc.startMaintenance(tx, actor(req), id, note, deps.now(), expectedReadyAt), svc.SHOPFLOOR_TX)));
   });
-  r.put("/breakdowns/:id/expected-ready", requirePermission("shopfloor.breakdown.release"), async (req, res) => {
+  r.put("/breakdowns/:id/expected-ready", requirePermission("shopfloor.breakdown.expected"), async (req, res) => {
     const { id } = params(req, idParam);
     const { expectedReadyAt } = body(req, z.object({ expectedReadyAt: z.iso.datetime({ message: "Enter the date and time" }).nullable() }));
     res.json(ok(await db.$transaction((tx) => svc.setExpectedReady(tx, actor(req), id, expectedReadyAt ? new Date(expectedReadyAt) : null, deps.now()), svc.SHOPFLOOR_TX)));
@@ -306,7 +306,7 @@ export function shopfloorRoutes(deps: Deps) {
     const input = body(req, z.object({ resolutionNote: z.string().trim().min(1, "Describe the repair / inspection").max(500), safetyConfirmed: z.boolean() }));
     res.json(ok(await db.$transaction((tx) => svc.releaseBreakdown(tx, actor(req), id, input, deps.now()), svc.SHOPFLOOR_TX)));
   });
-  r.put("/machines/:id/status", requirePermission("shopfloor.breakdown.release"), async (req, res) => {
+  r.put("/machines/:id/status", requirePermission("shopfloor.machine.status"), async (req, res) => {
     const { id } = params(req, idParam);
     const input = body(req, z.object({ status: z.enum(["OFFLINE", "MAINTENANCE", "AVAILABLE"]), note: z.string().trim().min(1, "Give the reason").max(500), safetyConfirmed: z.boolean().optional() }));
     res.json(ok(await db.$transaction((tx) => svc.setManualStatus(tx, actor(req), id, input, deps.now()), svc.SHOPFLOOR_TX)));
@@ -546,7 +546,7 @@ export function shopfloorRoutes(deps: Deps) {
     expected: by.moment((r) => ({ expectedReadyAt: r, status: { not: "RESOLVED" } })),
     resolvedBy: by.person((ids) => ({ resolvedById: ids })),
   });
-  r.get("/breakdowns", requireAnyPermission("shopfloor.output.view", "shopfloor.breakdown.release"), async (req, res) => {
+  r.get("/breakdowns", requireAnyPermission("shopfloor.output.view", "shopfloor.downtime.view", "shopfloor.breakdown.repair", "shopfloor.breakdown.expected", "shopfloor.breakdown.release"), async (req, res) => {
     const f = query(req, range.extend({ ...paging, status: z.enum(["OPEN", "UNDER_MAINTENANCE", "RESOLVED"]).optional(), machineId: z.uuid().optional(), open: z.enum(["1"]).optional() }));
     const base: Prisma.MachineBreakdownWhereInput = {
       ...(f.open ? { status: { not: "RESOLVED" as const } } : f.status ? { status: f.status } : {}),
@@ -627,7 +627,7 @@ export function shopfloorRoutes(deps: Deps) {
     requestedBy: by.person((ids) => ({ requestedById: ids })),
     requested: by.moment((r) => ({ requestedAt: r })),
   });
-  r.get("/machine-changes", requireAnyPermission("shopfloor.output.view", "shopfloor.machine.change", "shopfloor.machine.change.approve"), async (req, res) => {
+  r.get("/machine-changes", requireAnyPermission("shopfloor.machine.change.view", "shopfloor.machine.change", "shopfloor.machine.change.approve"), async (req, res) => {
     const f = query(req, z.object({ ...paging, status: z.enum(["PENDING", "APPROVED", "REJECTED"]).optional() }));
     const base: Prisma.MachineChangeWhereInput = f.status ? { status: f.status } : {};
     const where: Prisma.MachineChangeWhereInput = { AND: [base, ...(await changeColumns(req))] };

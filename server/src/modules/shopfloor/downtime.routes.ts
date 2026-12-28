@@ -18,19 +18,18 @@ export function downtimeRoutes(deps: Deps) {
   const r = Router();
   const { db } = deps;
   const actor = (req: Request): Actor => ({ user: requireUser(req), ctx: req.ctx });
-  const RECORD = requirePermission("shopfloor.output.record");
 
   r.get("/downtime-reasons", requireAnyPermission("shopfloor.handheld", "shopfloor.output.view"), async (_req, res) => {
     res.json(ok(await db.reasonCode.findMany({ where: { category: "DOWNTIME", status: "ACTIVE" }, orderBy: { code: "asc" }, select: { id: true, code: true, description: true } })));
   });
 
-  r.post("/sessions/:id/downtime", RECORD, async (req, res) => {
+  r.post("/sessions/:id/downtime", requirePermission("shopfloor.downtime.record"), async (req, res) => {
     const { id } = params(req, idParam);
     const input = body(req, z.object({ reasonCodeId: z.uuid({ message: "Choose the reason" }), remarks: text(500), clientTxnId: txnId }));
     const result = await idempotent(db, actor(req), input.clientTxnId, "DOWNTIME_START", (tx) => startDowntime(tx, actor(req), id, input, deps.now()));
     res.status(result.replayed ? 200 : 201).json(ok(result));
   });
-  r.post("/sessions/:id/resume", RECORD, async (req, res) => {
+  r.post("/sessions/:id/resume", requirePermission("shopfloor.downtime.record"), async (req, res) => {
     const { id } = params(req, idParam);
     const { clientTxnId } = body(req, z.object({ clientTxnId: txnId }));
     res.json(ok(await idempotent(db, actor(req), clientTxnId, "DOWNTIME_END", (tx) => resumeDowntime(tx, actor(req), id, deps.now()))));
@@ -46,7 +45,7 @@ export function downtimeRoutes(deps: Deps) {
     ended: by.moment((r) => ({ endedAt: r })),
     endedBy: by.person((ids) => ({ endedById: ids })),
   });
-  r.get("/downtimes", requirePermission("shopfloor.output.view"), async (req, res) => {
+  r.get("/downtimes", requireAnyPermission("shopfloor.downtime.view", "shopfloor.output.view"), async (req, res) => {
     const f = query(req, z.object({ page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(200).default(25), machineId: z.uuid().optional(), open: z.enum(["1"]).optional(), from: z.coerce.date().optional(), to: z.coerce.date().optional() }));
     const base: Prisma.MachineDowntimeWhereInput = {
       ...(f.machineId ? { machineId: f.machineId } : {}),

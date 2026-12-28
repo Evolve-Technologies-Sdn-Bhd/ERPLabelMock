@@ -32,7 +32,7 @@ const day = z.string().regex(DAY_KEY, "Use a date like 2026-11-20");
 const txnId = z.string().trim().min(8).max(64);
 
 const ORDER = { select: { id: true, pjoNo: true, status: true, orderQty: true, uom: true, bom: { select: BOM_CODE }, artworkRevision: { select: { labelDescription: true } }, componentRevision: { select: { revisionNo: true } } } } as const;
-const MATERIAL_VIEW = ["planning.mrs.view", "planning.mrs.issue", "planning.mrs.additional", "shopfloor.material.issue", "shopfloor.mrs.return", "shopfloor.mrs.reject", "shopfloor.scrap.record"] as const;
+const MATERIAL_VIEW = ["planning.mrs.view", "planning.mrs.create", "planning.mrs.issue", "planning.mrs.additional", "shopfloor.material.issue", "shopfloor.mrs.return", "shopfloor.mrs.reject", "shopfloor.scrap.record"] as const;
 
 /** Production Order Complete Utility (mounted at /planning). */
 export function planningOpsRoutes(deps: Deps) {
@@ -272,11 +272,11 @@ export function materialMovementRoutes(deps: Deps) {
     );
   });
 
-  r.get("/work-orders/:id/mrs-template", requirePermission("planning.mrs.issue"), async (req, res) => {
+  r.get("/work-orders/:id/mrs-template", requirePermission("planning.mrs.create"), async (req, res) => {
     const { id } = params(req, idParam);
     res.json(ok(await mat.mrsTemplate(db, id)));
   });
-  r.post("/requisitions", requirePermission("planning.mrs.issue"), async (req, res) => {
+  r.post("/requisitions", requirePermission("planning.mrs.create"), async (req, res) => {
     const input = body(
       req,
       z.object({
@@ -289,14 +289,14 @@ export function materialMovementRoutes(deps: Deps) {
     await autoSchedule(deps, req);
     res.status(201).json(ok({ id: mrs.id, mrsNo: mrs.mrsNo }));
   });
-  r.post("/requisitions/:id/cancel", requirePermission("planning.mrs.issue"), async (req, res) => {
+  r.post("/requisitions/:id/cancel", requirePermission("planning.mrs.cancel"), async (req, res) => {
     const { id } = params(req, idParam);
     const { reason } = body(req, z.object({ reason: text(500) }));
     await db.$transaction((tx) => mat.cancelMrs(tx, actor(req), id, reason, deps.now()), SHOPFLOOR_TX);
     await autoSchedule(deps, req);
     res.json(ok({ status: "CANCELLED" }));
   });
-  r.post("/requisitions/:id/send-to-wms", requirePermission("planning.mrs.issue"), async (req, res) => {
+  r.post("/requisitions/:id/send-to-wms", requirePermission("planning.mrs.send"), async (req, res) => {
     const { id } = params(req, idParam);
     await db.$transaction((tx) => mat.requestFromWms(tx, actor(req), id, deps.now()));
     await autoSchedule(deps, req);
@@ -427,7 +427,7 @@ export function materialMovementRoutes(deps: Deps) {
     const rows = await db.reasonCode.findMany({ where: { ...(f.category ? { category: f.category } : {}), ...(f.status ? { status: f.status } : {}) }, orderBy: [{ category: "asc" }, { code: "asc" }] });
     res.json(ok(rows.map((x) => ({ id: x.id, category: x.category, code: x.code, description: x.description, status: x.status }))));
   });
-  r.post("/reasons", requirePermission("planning.reason.manage"), async (req, res) => {
+  r.post("/reasons", requirePermission("planning.reason.create"), async (req, res) => {
     const input = body(req, z.object({ category, code: z.string().trim().min(1, "Enter a code").max(30).regex(/^[A-Za-z0-9_-]+$/, "Letters, digits, - and _ only"), description: z.string().trim().min(1, "Enter a description").max(255) }));
     const created = await db.$transaction((tx) => mat.createReason(tx, actor(req), input));
     res.status(201).json(ok({ id: created.id }));

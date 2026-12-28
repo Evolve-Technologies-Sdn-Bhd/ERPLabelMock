@@ -129,7 +129,7 @@ export function MasterCardPanel({ productId }: { productId: string }) {
                 New sales order
               </Button>
             )}
-            {manage && p.status === "ACTIVE" && (p.released || p.samples.length > 0) && !p.draft && (
+            {can("bom.product.create") && p.status === "ACTIVE" && (p.released || p.samples.length > 0) && !p.draft && (
               <Button variant="primary" icon={<FilePlus2 className="size-4" />} loading={start.isPending} onClick={startDraft}>
                 New revision
               </Button>
@@ -137,7 +137,7 @@ export function MasterCardPanel({ productId }: { productId: string }) {
           </>
         }
       />
-      <NextAction p={p} manage={manage} starting={start.isPending} onStart={startDraft} onEdit={(step) => go("edit", step)} />
+      <NextAction p={p} create={can("bom.product.create")} manage={manage} starting={start.isPending} onStart={startDraft} onEdit={(step) => go("edit", step)} />
       <CardHeader p={p} card={shown} />
       <Tabs<Tab>
         value={tab}
@@ -179,12 +179,12 @@ function EmptyCard({ text }: { text: string }) {
 }
 
 /** What needs doing with this product. Nothing is shown when nothing does. */
-function NextAction({ p, manage, starting, onStart, onEdit }: { p: ProductDetail; manage: boolean; starting: boolean; onStart: () => void; onEdit: (step?: SectionId) => void }) {
+function NextAction({ p, create, manage, starting, onStart, onEdit }: { p: ProductDetail; create: boolean; manage: boolean; starting: boolean; onStart: () => void; onEdit: (step?: SectionId) => void }) {
   let title: string;
   let detail: string;
   let action: ReactNode = null;
   const keeps = p.released ? `Production keeps using ${rev(p.released.revisionNo)} until then.` : "Orders can't be created until then.";
-  const startButton = manage && (
+  const startButton = create && (
     <Button loading={starting} onClick={onStart}>
       {p.released ? "New revision" : "Start Master Card"}
     </Button>
@@ -694,7 +694,7 @@ function DraftEditor({
                 </p>
               )}
               <CardApproval p={p} card={draft} />
-              {manage && (
+              {(manage || can("bom.mastercard.release") || can("bom.product.discard")) && (
                 <div className="flex flex-wrap gap-2">
                   {p.released && <Button onClick={() => setCompare((c) => !c)}>{compare ? "Hide comparison" : `Compare with ${rev(p.released.revisionNo)}`}</Button>}
                   {can("bom.mastercard.release") && (
@@ -703,9 +703,11 @@ function DraftEditor({
                     </Button>
                   )}
                   <div className="flex-1" />
-                  <Button variant="ghost" className="text-danger" onClick={() => setConfirm("discard")}>
-                    Discard draft
-                  </Button>
+                  {can("bom.product.discard") && (
+                    <Button variant="ghost" className="text-danger" onClick={() => setConfirm("discard")}>
+                      Discard draft
+                    </Button>
+                  )}
                 </div>
               )}
               {compare && p.released && <CompareView from={p.released} to={{ ...draft, spec: buildSpec() as CardSpec }} />}

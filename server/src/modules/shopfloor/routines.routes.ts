@@ -57,7 +57,7 @@ export function routineRoutes(deps: Deps) {
     res.json(ok(rows.map(({ _count, steps, ...rt }) => ({ ...rt, steps: steps.map((s) => ({ seq: s.seq, process: s.process })), masterCardCount: _count.masterCards }))));
   });
 
-  r.post("/routines", MANAGE, async (req, res) => {
+  r.post("/routines", requirePermission("shopfloor.routine.create"), async (req, res) => {
     const user = requireUser(req);
     const { processIds, ...input } = body(req, routineSchema);
     const row = await db.$transaction(async (tx) => {
@@ -79,6 +79,7 @@ export function routineRoutes(deps: Deps) {
     const row = await db.$transaction(async (tx) => {
       const before = await tx.routine.findUnique({ where: { id }, include: { steps: { orderBy: { seq: "asc" } } } });
       if (!before) throw errors.notFound("Routine");
+      if (input.status && input.status !== before.status && !user.permissions.has("shopfloor.routine.status")) throw errors.forbidden("You can't activate or deactivate a routine.");
       const change = diff(before, input);
       const prev = before.steps.map((s) => s.processId);
       const stepsChanged = processIds !== undefined && prev.join() !== processIds.join();

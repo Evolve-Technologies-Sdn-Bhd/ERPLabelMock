@@ -1,3 +1,4 @@
+import { useAuth } from "@/stores/auth";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
@@ -256,8 +257,12 @@ export function EarlyStartDialog({ wo, onClose }: { wo: Pick<WoView, "id" | "woN
 }
 
 /** Supervisor decisions on one route step. `onDone` (optional) is called instead of `onClose` after a save. */
+/** Any of these opens the window; each one sets its own part of it. */
+export const AUTHORIZE = ["shopfloor.process.authorize", "shopfloor.process.split", "shopfloor.process.extra"];
+
 export function AuthorizeDialog({ wo, step, onClose, onDone }: { wo: Pick<WoView, "processes" | "uom">; step: WoProcess; onClose: () => void; onDone?: () => void }) {
   const toast = useToast();
+  const { can } = useAuth();
   const [form, setForm] = useState({ allowPartialTransfer: step.allowPartialTransfer, allowSplit: step.allowSplit, extraAllowedQty: step.extraAllowedQty, note: "" });
   const { field, handle } = useFormError();
   const save = usePlanningMutation(() => api.put(`/planning/work-order-processes/${step.id}/authorization`, form));
@@ -294,6 +299,7 @@ export function AuthorizeDialog({ wo, step, onClose, onDone }: { wo: Pick<WoView
                 : `${previous.process.name} has made ${qty(previous.quantities.good)} so far. ${step.process.name} can use that now, and more as it is made.`
             }
             checked={form.allowPartialTransfer}
+            disabled={!can("shopfloor.process.authorize")}
             onChange={(e) => setForm((f) => ({ ...f, allowPartialTransfer: e.target.checked }))}
           />
         )}
@@ -301,6 +307,7 @@ export function AuthorizeDialog({ wo, step, onClose, onDone }: { wo: Pick<WoView
           label="Use more than one machine at the same time (split production)"
           description={`A second operator scans the same Job Order on another machine. Together they can't make more than ${qty(limit + (Number(form.extraAllowedQty) || 0))}${previous && previous.status !== "COMPLETED" ? " for now" : ""}.`}
           checked={form.allowSplit}
+          disabled={!can("shopfloor.process.split")}
           onChange={(e) => setForm((f) => ({ ...f, allowSplit: e.target.checked }))}
         />
         <Field
@@ -312,7 +319,7 @@ export function AuthorizeDialog({ wo, step, onClose, onDone }: { wo: Pick<WoView
           }
           error={field("extraAllowedQty")}
         >
-          {(p) => <Input {...p} inputMode="decimal" value={form.extraAllowedQty} onChange={(e) => setForm((f) => ({ ...f, extraAllowedQty: e.target.value }))} />}
+          {(p) => <Input {...p} inputMode="decimal" disabled={!can("shopfloor.process.extra")} value={form.extraAllowedQty} onChange={(e) => setForm((f) => ({ ...f, extraAllowedQty: e.target.value }))} />}
         </Field>
         <Field label="Reason" required error={field("note")} hint="Kept in the audit trail.">{(p) => <Input {...p} value={form.note} onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))} />}</Field>
         {(form.allowPartialTransfer || form.allowSplit) && <AuthorizedWork step={{ ...step, ...form }} previous={previous} />}

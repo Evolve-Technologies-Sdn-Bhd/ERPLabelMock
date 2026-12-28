@@ -5,6 +5,7 @@ import { Navigate, useNavigate, useParams, useSearchParams } from "react-router"
 import { Badge } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { formatQty } from "@/lib/utils";
+import { MACHINE_WORK } from "@/config/permissions";
 import { useAuth } from "@/stores/auth";
 import { MOVEMENT_PATH, MOVEMENT_PERMISSION } from "@/modules/planning/ops-api";
 import { signal } from "./feedback";
@@ -41,18 +42,18 @@ const ICONS: Record<keyof Groups, LucideIcon> = { production: Wrench, material: 
 const HOME = "/hh?home=1";
 
 function useTasks(code?: string): Groups {
-  const { can } = useAuth();
+  const { can, canAny } = useAuth();
   const q = code ? `?code=${encodeURIComponent(code)}` : "";
   return {
     production: [
       ...(can("shopfloor.machine.change") ? [{ key: "changes", label: "Machine changes", hint: can("shopfloor.machine.change.approve") ? "Approve requests or move a job" : "Ask to move a job, see the answer", icon: ArrowLeftRight, to: "/hh/changes" }] : []),
-      ...(can("shopfloor.roll.view") ? [{ key: "rolls", label: "Rolls", hint: can("shopfloor.roll.manage") ? "Move, hold, release, use" : "Where a roll is and its status", icon: Disc3, to: "/hh/rolls" }] : []),
-      ...(can("shopfloor.handover.view") ? [{ key: "handover", label: "Shift handover", hint: can("shopfloor.handover.record") ? "Read, receive or write one" : "What the last shift handed over", icon: ClipboardList, to: "/hh/handover" }] : []),
+      ...(can("shopfloor.roll.view") ? [{ key: "rolls", label: "Rolls", hint: canAny("shopfloor.roll.move", "shopfloor.roll.hold", "shopfloor.roll.release", "shopfloor.roll.use") ? "Move, hold, release, use" : "Where a roll is and its status", icon: Disc3, to: "/hh/rolls" }] : []),
+      ...(can("shopfloor.handover.view") ? [{ key: "handover", label: "Shift handover", hint: canAny("shopfloor.handover.record", "shopfloor.handover.receive") ? "Read, receive or write one" : "What the last shift handed over", icon: ClipboardList, to: "/hh/handover" }] : []),
     ],
     material: MATERIAL_TASKS.filter((t) => can(MOVEMENT_PERMISSION[t.type])).map((t) => ({ key: t.type, label: t.label, hint: t.hint, icon: t.icon, to: `/hh/material/${MOVEMENT_PATH[t.type]}${q}` })),
     quality: [
-      ...(can("qc.iqc.inspect") || can("qc.iqc.disposition") ? [{ key: "iqc", label: "Receive a lot (IQC)", hint: "Check in, inspect, release", icon: PackageCheck, to: "/hh/qc/iqc" }] : []),
-      ...(can("qc.oqc.inspect") || can("qc.oqc.disposition") ? [{ key: "oqc", label: "Finished labels (OQC)", hint: "Offer a Job Order, inspect, decide", icon: ClipboardCheck, to: "/hh/qc/oqc" }] : []),
+      ...(canAny("qc.iqc.checkin", "qc.iqc.inspect", "qc.iqc.disposition") ? [{ key: "iqc", label: "Receive a lot (IQC)", hint: "Check in, inspect, release", icon: PackageCheck, to: "/hh/qc/iqc" }] : []),
+      ...(canAny("qc.oqc.checkin", "qc.oqc.inspect", "qc.oqc.reinspect", "qc.oqc.skip", "qc.oqc.disposition") ? [{ key: "oqc", label: "Finished labels (OQC)", hint: "Offer a Job Order, inspect, decide", icon: ClipboardCheck, to: "/hh/qc/oqc" }] : []),
     ],
   };
 }
@@ -77,7 +78,7 @@ function waitingRows(home?: Home) {
 
 export function HandheldHome() {
   const navigate = useNavigate();
-  const { can } = useAuth();
+  const { can, canAny } = useAuth();
   const [params] = useSearchParams();
   const device = useDevice();
   const home = useHome();
@@ -87,7 +88,7 @@ export function HandheldHome() {
   // Back here = away from the machine: it is scanned again.
   useEffect(() => scannedMachine.forget(), []);
   const tasks = useTasks();
-  const work = can("shopfloor.output.record");
+  const work = canAny(...MACHINE_WORK);
   const pinned = work ? (device.data?.assignedMachine ?? null) : null;
   const only = work && !tasks.material.length && !tasks.quality.length;
   // A handheld pinned to a machine and used only for production opens on it.
@@ -109,7 +110,7 @@ export function HandheldHome() {
       // Its machine is scanned next, never taken from the plan or from this handheld.
       else if (work && f.kind === "job") navigate(`/hh/job/${encodeURIComponent(f.code)}`);
       else if (tasks.material.length) toMaterial(f.code);
-      else if (can("qc.oqc.inspect")) navigate(`/hh/qc/oqc?do=offer&code=${encodeURIComponent(f.code)}`);
+      else if (can("qc.oqc.checkin")) navigate(`/hh/qc/oqc?do=offer&code=${encodeURIComponent(f.code)}`);
       else setError(`This account has nothing to do with ${f.code}.`);
     } catch (e) {
       signal(false);
@@ -132,7 +133,7 @@ export function HandheldHome() {
       .map((g) => (tasks[g].length > 1 ? { key: g, icon: ICONS[g], label: TITLES[g], to: `/hh/module/${g}` } : { key: g, icon: tasks[g][0]!.icon, label: tasks[g][0]!.label, to: tasks[g][0]!.to })),
   ];
   const nothing = !work && !tasks.production.length && !tasks.material.length && !tasks.quality.length;
-  const what = [...(work ? ["machine", "Job Order"] : tasks.material.length || can("qc.oqc.inspect") ? ["Job Order"] : []), ...(tasks.material.length ? ["MRS", "EPC"] : []), ...(can("shopfloor.roll.view") ? ["roll"] : []), ...(tasks.quality.length ? ["inspection"] : [])];
+  const what = [...(work ? ["machine", "Job Order"] : tasks.material.length || can("qc.oqc.checkin") ? ["Job Order"] : []), ...(tasks.material.length ? ["MRS", "EPC"] : []), ...(can("shopfloor.roll.view") ? ["roll"] : []), ...(tasks.quality.length ? ["inspection"] : [])];
 
   return (
     <div className="space-y-5">
@@ -231,10 +232,10 @@ export function HandheldModule() {
 
 function MyWork({ onBack }: { onBack: () => void }) {
   const navigate = useNavigate();
-  const { can } = useAuth();
+  const { canAny } = useAuth();
   const home = useHome();
   const device = useDevice();
-  const pinned = can("shopfloor.output.record") ? device.data?.assignedMachine : null;
+  const pinned = canAny(...MACHINE_WORK) ? device.data?.assignedMachine : null;
   const running = home.data?.work ?? [];
   const userId = useAuth().session!.user.id;
   const [error, setError] = useState<string | null>(null);
@@ -258,7 +259,7 @@ function MyWork({ onBack }: { onBack: () => void }) {
   return (
     <div className="space-y-4">
       <ScreenTitle icon={Factory} title="My work" onBack={onBack} />
-      {can("shopfloor.output.record") && <ScanBox label="Scan the machine to open its job" placeholder="Machine code" onScan={(c) => void scan(c)} busy={busy} />}
+      {canAny(...MACHINE_WORK) && <ScanBox label="Scan the machine to open its job" placeholder="Machine code" onScan={(c) => void scan(c)} busy={busy} />}
       {error && <Alert tone="danger">{error}</Alert>}
       {home.error && !home.data && <ErrorPanel message="Running work could not be loaded." onRetry={() => void home.refetch()} />}
       <div className="space-y-2">

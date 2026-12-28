@@ -39,9 +39,12 @@ interface ModuleTab {
   items: Item[];
 }
 
-/** Module -> page -> what is allowed. Functions hidden for now stay out (config/features.ts). */
+/** Functions hidden for now stay out (config/features.ts). */
+const onScreen = (catalog: PermissionDef[]) => catalog.filter((p) => (SHOW_SAMPLE || p.module !== "sample") && (SHOW_CUSTOMER_APPROVAL || p.area !== "Customer Approval"));
+
+/** Module -> page -> what is allowed. */
 function moduleTabs(catalog: PermissionDef[]): ModuleTab[] {
-  const shown = catalog.filter((p) => (SHOW_SAMPLE || p.module !== "sample") && (SHOW_CUSTOMER_APPROVAL || p.area !== "Customer Approval"));
+  const shown = onScreen(catalog);
   return [...new Set(shown.map((p) => p.module))].map((id) => {
     const areas = new Map<string, Item[]>();
     const add = (area: string, item: Item) => areas.set(area, [...(areas.get(area) ?? []), item]);
@@ -81,7 +84,7 @@ export function RolesPage() {
         description="What each role may see and do. Adjust them to match how the factory works."
         crumbs={[{ label: "System" }, { label: "Roles & Permissions" }]}
         actions={
-          can("system.roles.manage") && (
+          can("system.roles.create") && (
             <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setCreating(true)}>
               New role
             </Button>
@@ -108,12 +111,19 @@ function CreateRoleDialog({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const [form, setForm] = useState({ code: "", name: "", description: "" });
   const [error, setError] = useState<ApiError | null>(null);
-  const m = useApiMutation((v: typeof form) => api.post<RoleDetail>("/roles", v), [["roles"]]);
+  const { session } = useAuth();
+  const catalog = usePermissionCatalog();
+  /** A new role starts with everything ticked (user request 2026-12-28), as far as the user holds it: only that can be given. */
+  const everything = useMemo(() => {
+    const mine = new Set(session?.permissions ?? []);
+    return onScreen(catalog.data ?? []).map((p) => p.key).filter((k) => mine.has(k));
+  }, [catalog.data, session]);
+  const m = useApiMutation((v: typeof form) => api.post<RoleDetail>("/roles", { ...v, permissions: everything }), [["roles"]]);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     m.mutate(form, {
       onSuccess: (role) => {
-        toast.success(`Role ${role.name} created. Now choose its permissions.`);
+        toast.success(`Role ${role.name} created with everything ticked. Untick what it does not use.`);
         navigate(`/system/roles/${role.id}`);
       },
       onError: (err) => (err instanceof ApiError && err.issues.length ? setError(err) : toast.error(err)),
@@ -125,10 +135,11 @@ function CreateRoleDialog({ onClose }: { onClose: () => void }) {
       onClose={onClose}
       size="sm"
       title="New role"
+      description="It starts with everything ticked. Untick what it does not use before you give it to a user."
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" type="submit" form="role-form" loading={m.isPending}>
+          <Button variant="primary" type="submit" form="role-form" loading={m.isPending} disabled={!catalog.data}>
             Create role
           </Button>
         </>
@@ -208,6 +219,8 @@ function RoleEditor({ role, catalog }: { role: RoleDetail; catalog: PermissionDe
   };
   const open = tab?.items.filter((x) => !locked(x.key)) ?? [];
   const allOn = open.length > 0 && open.every((x) => selected.has(x.key));
+  /** Every box of every tab the user may tick. */
+  const every = [...new Set(tabs.flatMap((x) => x.items.map((i) => i.key)))].filter((k) => !locked(k));
 
   return (
     <>
@@ -216,9 +229,9 @@ function RoleEditor({ role, catalog }: { role: RoleDetail; catalog: PermissionDe
         description={role.description ?? undefined}
         crumbs={[{ label: "System" }, { label: "Roles & Permissions", to: "/system/roles" }, { label: role.name }]}
         actions={
-          editable && (
+          !isAdmin && (
             <>
-              <Button
+              {can("system.roles.status") && <Button
                 variant={role.isActive ? "secondary" : "primary"}
                 loading={toggleActive.isPending}
                 onClick={() =>
@@ -229,10 +242,17 @@ function RoleEditor({ role, catalog }: { role: RoleDetail; catalog: PermissionDe
                 }
               >
                 {role.isActive ? "Deactivate role" : "Activate role"}
-              </Button>
-              <Button variant="primary" disabled={!dirty} onClick={() => setReviewing(true)}>
-                Review & save
-              </Button>
+              </Button>}
+              {editable && (
+                <>
+                  <Button disabled={every.every((k) => selected.has(k))} onClick={() => set(every, true)}>
+                    Tick everything
+                  </Button>
+                  <Button variant="primary" disabled={!dirty} onClick={() => setReviewing(true)}>
+                    Review & save
+                  </Button>
+                </>
+              )}
             </>
           )
         }
@@ -277,7 +297,7 @@ function RoleEditor({ role, catalog }: { role: RoleDetail; catalog: PermissionDe
           actions={
             open.length > 0 && (
               <Button size="sm" variant="ghost" onClick={() => set(open.map((x) => x.key), !allOn)}>
-                {allOn ? "Untick all" : "Tick all"}
+                {allOn ? `Untick all of ${tab.label}` : `Tick all of ${tab.label}`}
               </Button>
             )
           }

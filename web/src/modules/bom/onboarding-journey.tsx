@@ -300,7 +300,7 @@ function NewMasterCard({ parent, onAnother }: { parent: ParentPick | null; onAno
     }
   };
 
-  const canCreate = can("bom.material.manage") && can("bom.product.manage") && (!newSons.length || can("bom.son.add"));
+  const canCreate = can("bom.material.create") && can("bom.product.create") && can("bom.product.manage") && (!newSons.length || can("bom.son.add"));
   const colours = picked?.artwork.colourCount ?? null;
   /** Entries the Part Code has already: not changed here. */
   const locked = new Set([picked?.customerCode && "customerCode", picked?.artwork.labelHeightMm && "labelHeightMm", picked?.artwork.labelWidthMm && "labelWidthMm"].filter(Boolean));

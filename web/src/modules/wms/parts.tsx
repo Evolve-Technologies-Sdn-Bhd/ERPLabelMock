@@ -72,7 +72,7 @@ export function WmsMaterialCard({ view, title = "Material in the WMS", className
           <span className="text-muted">Purchase requests</span>
           {view.purchaseRequests.map((p) => (
             <span key={p.id} className="inline-flex items-center gap-2">
-              {can("wms.view") ? <Link to={`/wms/purchase-request/${p.id}`} className="font-medium text-primary hover:underline">{p.prNo}</Link> : <span className="font-medium">{p.prNo}</span>}
+              {can("wms.pr.view") ? <Link to={`/wms/purchase-request/${p.id}`} className="font-medium text-primary hover:underline">{p.prNo}</Link> : <span className="font-medium">{p.prNo}</span>}
               <StatusBadge kind="purchaseRequest" value={p.status} />
             </span>
           ))}

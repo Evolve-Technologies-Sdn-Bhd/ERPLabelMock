@@ -441,7 +441,7 @@ export function SampleDetailPage({ id: given }: { id?: string } = {}) {
             actions={
               manage && (
                 <span className="flex flex-wrap gap-2">
-                  {open && !r.product && can("bom.create") && can("bom.material.manage") && (
+                  {open && !r.product && can("bom.create") && can("bom.material.create") && (
                     <Button size="sm" variant="primary" onClick={() => setDialog({ kind: "setup" })}>
                       Set up label
                     </Button>

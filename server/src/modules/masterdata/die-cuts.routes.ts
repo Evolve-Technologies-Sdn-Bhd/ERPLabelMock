@@ -127,7 +127,7 @@ export function dieCutRoutes(deps: Deps) {
     res.json(ok(view(d)));
   });
 
-  r.post("/", MANAGE, async (req, res) => {
+  r.post("/", requirePermission("core.tooling.create"), async (req, res) => {
     const user = requireUser(req);
     const input = body(req, createSchema);
     // Rotary repeat from the gear teeth when only the teeth are given.
@@ -164,7 +164,7 @@ export function dieCutRoutes(deps: Deps) {
     res.json(ok(row));
   });
 
-  r.put("/:id/status", MANAGE, async (req, res) => {
+  r.put("/:id/status", requirePermission("core.tooling.status"), async (req, res) => {
     const user = requireUser(req);
     const { id } = params(req, idParam);
     const { status, reason } = body(req, statusSchema.extend({ reason: text(255) }));

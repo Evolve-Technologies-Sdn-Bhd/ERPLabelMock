@@ -40,7 +40,7 @@ export function ProcessPage() {
       cell: (p) => [p.rejectWarnPct && `Warn ${p.rejectWarnPct}%`, p.rejectApprovalPct && `Approve ${p.rejectApprovalPct}%`].filter(Boolean).join(" · ") || <span className="text-muted">Not set</span>,
     },
     { key: "status", header: "Status", cell: (p) => <StatusBadge kind="record" value={p.status} /> },
-    ...(manage
+    ...(can("core.process.status")
       ? [
           {
             key: "act",
@@ -61,7 +61,7 @@ export function ProcessPage() {
         title="Process"
         description="The steps a label goes through, such as printing, die cutting and slitting."
         crumbs={[{ label: "Master Data" }, { label: "Process" }]}
-        actions={manage && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setEditing("new")}>New process</Button>}
+        actions={can("core.process.create") && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setEditing("new")}>New process</Button>}
       />
       <DataTable tools columns={columns} rows={list.data} rowKey={(p) => p.id} loading={list.isPending} error={list.error} onRetry={() => void list.refetch()} onRowClick={manage ? setEditing : undefined} empty={<Empty text="No processes yet. Add the label printing processes your factory uses." />} />
       {editing && <ProcessDialog process={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
@@ -175,7 +175,7 @@ const FormFooter = ({ form, busy, onClose, label = "Save" }: { form: string; bus
 
 export function MachineCategoryPage() {
   const { can } = useAuth();
-  const manage = can("core.machine.manage");
+  const manage = can("core.machinecategory.manage");
   const list = useMachineCategories();
   const [editing, setEditing] = useState<MachineCategory | "new" | null>(null);
   const [operators, setOperators] = useState<MachineCategory | null>(null);
@@ -203,16 +203,17 @@ export function MachineCategoryPage() {
         title="Machine Category"
         description="Machines of the same type, what they can do, and who may run them."
         crumbs={[{ label: "Master Data" }, { label: "Machine Category" }]}
-        actions={manage && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setEditing("new")}>New category</Button>}
+        actions={can("core.machinecategory.create") && <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setEditing("new")}>New category</Button>}
       />
       <DataTable tools columns={columns} rows={list.data} rowKey={(c) => c.id} loading={list.isPending} error={list.error} onRetry={() => void list.refetch()} onRowClick={manage ? setEditing : undefined} empty={<Empty text="No machine categories yet." />} />
       {editing && <CategoryDialog category={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
-      {operators && <OperatorsDialog category={operators} editable={manage} onClose={() => setOperators(null)} />}
+      {operators && <OperatorsDialog category={operators} editable={can("core.machinecategory.operators")} onClose={() => setOperators(null)} />}
     </>
   );
 }
 
 function CategoryDialog({ category, onClose }: { category: MachineCategory | null; onClose: () => void }) {
+  const { can } = useAuth();
   const toast = useToast();
   const processes = useProcesses("ACTIVE");
   const [form, setForm] = useState({ code: category?.code ?? "", name: category?.name ?? "", description: category?.description ?? "" });
@@ -250,7 +251,7 @@ function CategoryDialog({ category, onClose }: { category: MachineCategory | nul
         {category && (
           <Field label="Status">
             {(p) => (
-              <Select {...p} value={status} onChange={(e) => setStatus(e.target.value as typeof status)}>
+              <Select {...p} value={status} disabled={!can("core.machinecategory.status")} onChange={(e) => setStatus(e.target.value as typeof status)}>
                 <option value="ACTIVE">Active</option>
                 <option value="INACTIVE">Inactive</option>
               </Select>
@@ -411,7 +412,7 @@ function MachineList() {
               <option value="INACTIVE">Deactivated</option>
             </Select>
             <div className="flex-1" />
-            {manage && (
+            {can("core.machine.create") && (
               <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setEditing("new")}>
                 New machine
               </Button>
@@ -430,6 +431,7 @@ function MachineList() {
 }
 
 function MachineDialog({ machine, onClose }: { machine: Machine | null; onClose: () => void }) {
+  const { can } = useAuth();
   const toast = useToast();
   const cats = useMachineCategories();
   const [form, setForm] = useState({
@@ -492,7 +494,7 @@ function MachineDialog({ machine, onClose }: { machine: Machine | null; onClose:
         <Field label="Largest repeat (mm)" error={field("maxRepeatMm")}>{(p) => <Input {...p} inputMode="decimal" value={form.maxRepeatMm} onChange={set("maxRepeatMm")} />}</Field>
         {machine && (
           <div className="sm:col-span-2">
-            <Checkbox label="Machine is active" description="Deactivated machines can't be used. History is kept." checked={active} onChange={(e) => setActive(e.target.checked)} />
+            <Checkbox label="Machine is active" description="Deactivated machines can't be used. History is kept." disabled={!can("core.machine.status")} checked={active} onChange={(e) => setActive(e.target.checked)} />
           </div>
         )}
       </form>

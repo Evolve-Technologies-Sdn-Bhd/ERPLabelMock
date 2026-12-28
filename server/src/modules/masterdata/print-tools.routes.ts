@@ -164,7 +164,7 @@ export function printToolRoutes(deps: Deps) {
     res.json(ok(tools.map((t) => ({ ...view(t, names), state: toolState(t, wo.pjo.artworkRevisionId) })).filter((t) => t.state !== "RETIRED")));
   });
 
-  r.post("/", MANAGE, async (req, res) => {
+  r.post("/", requirePermission("core.tooling.create"), async (req, res) => {
     const user = requireUser(req);
     const { colourStandardId, ...input } = body(req, createSchema);
     check(input);
@@ -198,7 +198,7 @@ export function printToolRoutes(deps: Deps) {
     res.json(ok(await one(id)));
   });
 
-  r.post("/:id/verify", MANAGE, async (req, res) => {
+  r.post("/:id/verify", requirePermission("core.tooling.verify"), async (req, res) => {
     const user = requireUser(req);
     const { id } = params(req, idParam);
     const { note } = body(req, z.object({ note: text(500) }));
@@ -218,7 +218,7 @@ export function printToolRoutes(deps: Deps) {
     res.json(ok(rows.map((u) => ({ id: u.id.toString(), workOrder: u.workOrder, impressions: u.impressions, note: u.note, createdAt: u.createdAt, createdBy: names.get(u.createdById) ?? null }))));
   });
   /** Impressions run. A negative number corrects an earlier entry and needs a note. */
-  r.post("/:id/usages", requireAnyPermission("core.tooling.manage", "shopfloor.output.record"), async (req, res) => {
+  r.post("/:id/usages", requireAnyPermission("core.tooling.usage", "shopfloor.output.record"), async (req, res) => {
     const user = requireUser(req);
     const { id } = params(req, idParam);
     const input = body(req, z.object({ workOrderId: idOrNull, impressions: z.number({ message: "Enter the impressions" }).int("Whole numbers only").min(-2_000_000_000).max(2_000_000_000).refine((n) => n !== 0, "Enter the impressions"), note: text(255), clientTxnId: z.string().trim().min(8, "Missing transaction id").max(64) }));
@@ -239,7 +239,7 @@ export function printToolRoutes(deps: Deps) {
     res.status(result.replayed ? 200 : 201).json(ok(result));
   });
 
-  r.put("/:id/status", MANAGE, async (req, res) => {
+  r.put("/:id/status", requirePermission("core.tooling.status"), async (req, res) => {
     const user = requireUser(req);
     const { id } = params(req, idParam);
     const { status, reason } = body(req, statusSchema.extend({ reason: text(255) }));

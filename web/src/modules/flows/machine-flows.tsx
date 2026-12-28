@@ -75,7 +75,7 @@ export function BreakdownFlow({ flow }: { flow: SystemFlow }) {
           <Picked label="Machine" value={machineLine(d)} onChange={pick} />
           {step === "report" && <BreakdownForm machine={d.machine} session={d.current} onCancel={pick} onDone={() => void refresh()} />}
           {(step === "maintenance" || step === "release") &&
-            (!can("shopfloor.breakdown.release") ? (
+            (!can(step === "release" ? "shopfloor.breakdown.release" : "shopfloor.breakdown.repair") ? (
               <FlowEnd flow={flow} title={`${d.openBreakdown?.breakdownNo ?? "Breakdown"} reported`} next={["production"]} actions={<Button onClick={pick}>Another machine</Button>}>
                 Your part is done. Maintenance repairs and releases {d.machine.code}; meanwhile you can work on another machine.
               </FlowEnd>

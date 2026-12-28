@@ -215,6 +215,63 @@ export function delivery(windows: WorkWindow[], finishMinutes: number, end: Date
   return { readyAt, lateMinutes: due ? Math.max(0, Math.round((readyAt.getTime() - due.getTime()) / 60_000)) : null };
 }
 
+/**
+ * Busy time of one machine or die, as sorted blocks that never touch. Looking a
+ * time up is a binary search, so a plan of 1000+ jobs stays quick: going through
+ * every operation for every try blocked the server for minutes.
+ */
+class BusyTime {
+  private blocks: { start: number; end: number }[] = [];
+  constructor(ops: Iterable<PlannedOp> = []) {
+    for (const o of ops) this.add(o);
+  }
+  /** End of the last operation. */
+  get lastEnd() {
+    return this.blocks[this.blocks.length - 1]?.end ?? -Infinity;
+  }
+  /** Index of the first block that ends after a time (or at it). */
+  private after(t: number, orAt = false) {
+    let [lo, hi] = [0, this.blocks.length];
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      const end = this.blocks[mid]!.end;
+      if (orAt ? end < t : end <= t) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  }
+  add(op: { start: Date; end: Date }) {
+    let [start, end] = [op.start.getTime(), op.end.getTime()];
+    const i = this.after(start, true);
+    let n = i;
+    for (; n < this.blocks.length && this.blocks[n]!.start <= end; n++) {
+      start = Math.min(start, this.blocks[n]!.start);
+      end = Math.max(end, this.blocks[n]!.end);
+    }
+    this.blocks.splice(i, n - i, { start, end });
+  }
+  /** When the busy time inside a slot is over, or null when the slot is free. */
+  clash(slot: { start: Date; end: Date }) {
+    const end = slot.end.getTime();
+    let over: number | null = null;
+    for (let i = this.after(slot.start.getTime()); i < this.blocks.length && this.blocks[i]!.start < end; i++) over = this.blocks[i]!.end;
+    return over;
+  }
+  /** Past the gaps that are too short for the minutes even without a break. */
+  skip(t: number, minutes: number) {
+    // 2 ms: ends are rounded to whole milliseconds.
+    const need = minutes * 60_000 - 2;
+    for (let i = this.after(t); i < this.blocks.length && this.blocks[i]!.start - t < need; i++) t = this.blocks[i]!.end;
+    return t;
+  }
+}
+
+const pushTo = <K, V>(map: Map<K, V[]>, key: K, value: V) => {
+  const list = map.get(key);
+  if (list) list.push(value);
+  else map.set(key, [value]);
+};
+
 export function buildSchedule(input: ScheduleInput): ScheduleResult {
   const { now, windows } = input;
   const machines = new Map(input.machines.map((m) => [m.id, m]));
@@ -222,7 +279,8 @@ export function buildSchedule(input: ScheduleInput): ScheduleResult {
   const unscheduled: Unscheduled[] = [];
   const stepEnd = new Map<string, Date>(); // woProcessId -> end
   const failed = new Set<string>(); // woProcessIds not scheduled
-  const open = (j: JobInput) => [...j.steps].sort((a, b) => a.seq - b.seq).filter((s) => !s.completed && s.remainingQty > 0);
+  const openSteps = new Map(input.jobs.map((j) => [j, [...j.steps].sort((a, b) => a.seq - b.seq).filter((s) => !s.completed && s.remainingQty > 0)]));
+  const open = (j: JobInput) => openSteps.get(j)!;
   const all = dispatchOrder(input.jobs, input.urgentWorkOrderId);
   const jobs = all.filter((j) => !j.waitingFor);
   for (const j of all) {
@@ -231,22 +289,30 @@ export function buildSchedule(input: ScheduleInput): ScheduleResult {
   }
 
   const dieOf = new Map(input.jobs.flatMap((j) => j.steps.map((s) => [s.woProcessId, s.dieId ?? null] as const)));
+  // The operations again by step, machine and die, and the busy time of the last two (kept by `book`).
+  const opsOfStep = new Map<string, PlannedOp[]>();
+  const opsOnMachine = new Map<string, PlannedOp[]>();
+  const opsOnDie = new Map<string, PlannedOp[]>();
+  const machineBusy = new Map<string, BusyTime>();
+  const dieBusy = new Map<string, BusyTime>();
+  const NEVER = new BusyTime();
   /** Kept operations queue up in their old order; dispatched ones may fill idle time before them. */
   let dispatching = false;
   /** First working time on the machine (with its die free) that fits the minutes in one go. */
   const slotOn = (machineId: string, step: StepInput, from: number, minutes: number, running = false) => {
-    const mine = ops.filter((o) => o.machineId === machineId);
+    const mine = machineBusy.get(machineId) ?? NEVER;
     const die = running ? null : dieOf.get(step.woProcessId);
     if (!running) from = Math.max(from, machines.get(machineId)?.availableFrom?.getTime() ?? 0);
     // The same step on two machines (authorised split) has its own second die.
-    const busy = die ? [...mine, ...ops.filter((o) => o.machineId !== machineId && o.woProcessId !== step.woProcessId && dieOf.get(o.woProcessId) === die)] : mine;
-    let t = dispatching ? from : Math.max(from, ...mine.map((o) => o.end.getTime()));
+    const dies = !die ? NEVER : opsOfStep.has(step.woProcessId) ? new BusyTime(opsOnDie.get(die)?.filter((o) => o.woProcessId !== step.woProcessId)) : (dieBusy.get(die) ?? NEVER);
+    let t = dispatching ? from : Math.max(from, mine.lastEnd);
     for (;;) {
+      t = dies.skip(mine.skip(t, minutes), minutes);
       const s = consume(windows, new Date(t), minutes);
       if (!s) return null;
-      const hits = busy.filter((o) => o.start < s.end && o.end > s.start);
-      if (!hits.length) return s;
-      t = Math.max(...hits.map((o) => o.end.getTime()));
+      const over = Math.max(mine.clash(s) ?? -Infinity, dies.clash(s) ?? -Infinity);
+      if (over === -Infinity) return s;
+      t = over;
     }
   };
 
@@ -286,6 +352,16 @@ export function buildSchedule(input: ScheduleInput): ScheduleResult {
   };
   const book = (op: PlannedOp) => {
     ops.push(op);
+    pushTo(opsOfStep, op.woProcessId, op);
+    pushTo(opsOnMachine, op.machineId, op);
+    if (!machineBusy.has(op.machineId)) machineBusy.set(op.machineId, new BusyTime());
+    machineBusy.get(op.machineId)!.add(op);
+    const die = dieOf.get(op.woProcessId);
+    if (die) {
+      pushTo(opsOnDie, die, op);
+      if (!dieBusy.has(die)) dieBusy.set(die, new BusyTime());
+      dieBusy.get(die)!.add(op);
+    }
     const end = stepEnd.get(op.woProcessId);
     if (!end || op.end > end) stepEnd.set(op.woProcessId, op.end);
   };
@@ -298,7 +374,7 @@ export function buildSchedule(input: ScheduleInput): ScheduleResult {
   const readyAt = (job: JobInput, step: StepInput): Ready => {
     const prev = open(job).filter((s) => s.seq < step.seq);
     const end = prev.reduce((t, s) => (stepEnd.get(s.woProcessId)! > t ? stepEnd.get(s.woProcessId)! : t), now);
-    const before = prev.length ? ops.filter((o) => o.woProcessId === prev[prev.length - 1]!.woProcessId) : [];
+    const before = prev.length ? (opsOfStep.get(prev[prev.length - 1]!.woProcessId) ?? []) : [];
     if (!step.allowPartialTransfer || !before.length) return { from: end };
     const output = before.map((o) => (consume(windows, o.start, o.setupMinutes)?.end ?? o.end).getTime());
     return { from: new Date(Math.max(...output)), until: end };
@@ -329,7 +405,7 @@ export function buildSchedule(input: ScheduleInput): ScheduleResult {
 
   /** Split production: give part of a planned step to a second machine when both then end earlier. */
   const addSecondMachine = (job: JobInput, step: StepInput) => {
-    const mine = ops.filter((o) => o.woProcessId === step.woProcessId);
+    const mine = opsOfStep.get(step.woProcessId) ?? [];
     if (!step.allowSplit || mine.length !== 1 || (step.runningMachineIds?.length ?? 0) > 1 || inCutQueue.has(step.woProcessId)) return;
     const first = mine[0]!;
     const ready = readyAt(job, step);
@@ -364,6 +440,10 @@ export function buildSchedule(input: ScheduleInput): ScheduleResult {
     if (!best) return;
     Object.assign(first, { qty: Math.round(best.keep.qty * 10_000) / 10_000, runMinutes: best.keep.run, end: best.keep.end });
     stepEnd.set(step.woProcessId, best.keep.end);
+    // It became shorter: its busy time is worked out again.
+    machineBusy.set(first.machineId, new BusyTime(opsOnMachine.get(first.machineId)));
+    const die = dieOf.get(step.woProcessId);
+    if (die) dieBusy.set(die, new BusyTime(opsOnDie.get(die)));
     // The second machine isn't running yet, so its part is not "kept".
     book({ ...best.second, frozen: false });
   };
@@ -472,13 +552,13 @@ export function buildSchedule(input: ScheduleInput): ScheduleResult {
   }
 
   // Machine sequence numbers.
-  const byMachine = new Map<string, PlannedOp[]>();
-  for (const op of ops) byMachine.set(op.machineId, [...(byMachine.get(op.machineId) ?? []), op]);
-  for (const list of byMachine.values()) list.sort((a, b) => a.start.getTime() - b.start.getTime()).forEach((op, i) => (op.seq = i + 1));
+  for (const list of opsOnMachine.values()) list.sort((a, b) => a.start.getTime() - b.start.getTime()).forEach((op, i) => (op.seq = i + 1));
 
   const badJobs = new Set(unscheduled.map((u) => u.workOrderId));
+  const endsOf = new Map<string, number[]>();
+  for (const o of ops) pushTo(endsOf, o.workOrderId, o.end.getTime());
   const jobPlans: JobPlan[] = all.map((job) => {
-    const ends = ops.filter((o) => o.workOrderId === job.workOrderId).map((o) => o.end.getTime());
+    const ends = endsOf.get(job.workOrderId) ?? [];
     const plannedEnd = badJobs.has(job.workOrderId) || !ends.length ? null : new Date(Math.max(...ends));
     return {
       workOrderId: job.workOrderId,

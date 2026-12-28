@@ -1,8 +1,8 @@
-import { withParams } from "@/components/forms";
+import { useUrlFilters, withParams } from "@/components/forms";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, ChevronLeft, ChevronRight, Lock, Settings2, Siren, Wand2 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { DataTable, ErrorState, LoadingState, Paged, PageHeader, SearchInput, type Column } from "@/components/common";
 import { StatusBadge } from "@/components/status";
 import { Badge, Button, Card, Dialog, Field, Input, Select, Textarea } from "@/components/ui";
@@ -14,7 +14,6 @@ import { useToast } from "@/stores/toast";
 import { usePlanningMutation, type Priority, type WoRow, type WoView } from "./api";
 import { DeliveryCheck } from "./delivery-check";
 import { localDay, shiftDay } from "./ops-api";
-import { MachineJobsDialog } from "./machine-jobs-dialog";
 import type { CutDrop } from "./queue-drag";
 import { hours, REASON_LABEL, useScheduleBoard, useScheduleRun, useScheduleSettings, type ScheduleOp, type ScheduleRun, type ScheduleSettings } from "./schedule-api";
 import { moved, Timeline } from "./schedule-timeline";
@@ -45,8 +44,13 @@ export function MachineSchedulePage() {
 function ScheduleBoard() {
   const { can } = useAuth();
   // Nothing picked = the working day of now (at 02:00 that is still yesterday's night shift).
-  const [picked, setFrom] = useState<string | undefined>();
-  const [days, setDays] = useState(1);
+  // In the address, so Back from a machine's jobs shows the same days.
+  const url = useUrlFilters();
+  const navigate = useNavigate();
+  const picked = /^\d{4}-\d{2}-\d{2}$/.test(url.get("from")) ? url.get("from") : undefined;
+  const days = [3, 7].includes(Number(url.get("days"))) ? Number(url.get("days")) : 1;
+  const setFrom = (from?: string) => url.set({ from: from ?? "" });
+  const setDays = (n: number) => url.set({ days: n === 1 ? "" : String(n) });
   const board = useScheduleBoard(picked, days);
   const from = picked ?? board.data?.range.from ?? localDay();
   const [review, setReview] = useState<string | null>(null);
@@ -57,8 +61,6 @@ function ScheduleBoard() {
   /** From its details, or a bar dropped at the front of its queue. */
   const [first, setFirst] = useState<FirstJob | null>(null);
   const [wip, setWip] = useState<string | null>(null);
-  const [machineId, setMachineId] = useState<string | null>(null);
-  const machine = board.data?.machines.find((m) => m.id === machineId);
   const run = board.data?.run ?? null;
   // Notifications start Replan, or open a draft or a Job Order here.
   const [params, setParams] = useSearchParams();
@@ -111,7 +113,7 @@ function ScheduleBoard() {
         <>
           <RunStrip run={run} />
           <DeliveryCheck onOpen={setWip} />
-          <Timeline board={board.data!} onOpen={setWip} onMachine={setMachineId} onCut={onCut} canMove={can("shopfloor.machine.change.approve")} />
+          <Timeline board={board.data!} onOpen={setWip} onMachine={(id) => navigate(`/planning/machine-schedule/${id}`)} onCut={onCut} canMove={can("shopfloor.machine.change.approve")} />
           {run && run.summary.unscheduled.length > 0 && <UnscheduledList run={run} />}
         </>
       )}
@@ -119,7 +121,6 @@ function ScheduleBoard() {
       {settings && <SettingsDialog onClose={() => setSettings(false)} />}
       {planned && <ReviewDialog id={planned} discardOnLeave onClose={() => setPlanned(null)} />}
       {first && <PutFirst job={first} onClose={() => setFirst(null)} />}
-      {machine && <MachineJobsDialog machine={machine} onOpen={setWip} onCut={onCut} onClose={() => setMachineId(null)} />}
       {wip && <WipDialog workOrderId={wip} runId={run?.id ?? null} interruptions={board.data?.interruptions ?? []} onOpen={setWip} onPutFirst={can("planning.schedule.urgent") ? (job) => (setWip(null), setFirst(job)) : undefined} onClose={() => setWip(null)} />}
       {review && <ReviewDialog id={review} onClose={() => setReview(null)} />}
     </div>

@@ -84,6 +84,32 @@ describe("calendar rules", () => {
 });
 
 describe("schedule rules", () => {
+  it("plans 1500 jobs quickly, one at a time per machine and per die", () => {
+    const D: ShiftDef = { id: "d", code: "D", startTime: "08:00", endTime: "20:00", breaks: [{ name: "Lunch", start: "12:00", end: "13:00", machineRuns: false }], weekdays: ALL_DAYS };
+    const rate = { rate: 100, ratePer: "MINUTE" as const, rateUom: "PCS", setupMinutes: 10, efficiencyPct: 100 };
+    const machines = ["a", "b", "c"].map((id) => ({ id, code: id, available: true, processIds: ["p", "q"], rates: new Map([["p", rate], ["q", rate]]) }));
+    const step = (i: number, seq: number, processId: string, dieId: string | null) => ({ woProcessId: `${i}-${seq}`, seq, processId, processName: processId, completed: false, remainingQty: 500 + ((i * 37) % 900), runningMachineId: null, assignedMachineId: null, allowPartialTransfer: i % 3 === 0, dieId });
+    const jobs: JobInput[] = Array.from({ length: 1500 }, (_, i) => ({ workOrderId: String(i), woNo: String(i).padStart(5, "0"), priority: "NORMAL", requiredDate: null, releasedAt: null, uom: "PCS", webMmPerUnit: null, steps: [step(i, 1, "p", null), step(i, 2, "q", `die${i % 4}`)] }));
+    const started = Date.now();
+    const r = buildSchedule({ now: new Date(2026, 10, 9, 8), windows: workWindows("2026-11-09", "2026-12-31", [D], []), machines, jobs, kept: [] });
+    // About 0.1 s; it took minutes when every try went through every operation (2026-12-28).
+    expect(Date.now() - started).toBeLessThan(10_000);
+    expect(r.unscheduled).toEqual([]);
+    expect(r.operations).toHaveLength(3000);
+    const together = (key: (o: (typeof r.operations)[number]) => string | null) => {
+      const last = new Map<string, Date>();
+      return [...r.operations].sort((x, y) => x.start.getTime() - y.start.getTime()).filter((o) => {
+        const k = key(o);
+        if (!k) return false;
+        const clash = (last.get(k) ?? new Date(0)) > o.start;
+        last.set(k, o.end);
+        return clash;
+      });
+    };
+    expect(together((o) => o.machineId)).toEqual([]);
+    expect(together((o) => (o.woProcessId.endsWith("-2") ? `die${Number(o.workOrderId) % 4}` : null))).toEqual([]);
+  });
+
   it("converts pieces to metres with the die feed and orders the queue", () => {
     expect(qtyInRateUnit(1000, "PCS", "M", 50)).toBe(50);
     expect(qtyInRateUnit(1000, "PCS", "M", null)).toBeNull();
@@ -440,7 +466,7 @@ describe("jobs of a machine", () => {
     const b = await newWo(w.pjo, 2000, [w.print]);
     const run = (await w.planner.post("/planning/schedule/runs", {}).expect(201)).body.data;
     await w.planner.post(`/planning/schedule/runs/${run.id}/apply`).expect(200);
-    const jobs = async (id: string) => (await w.planner.get(`/planning/schedule/machines/${id}/jobs`).expect(200)).body.data.jobs as { workOrderId: string; planned: boolean; startedAt: string | null }[];
+    const jobs = async (id: string) => (await w.planner.get(`/planning/schedule/machines/${id}/jobs`).expect(200)).body.data as { workOrderId: string; planned: boolean; startedAt: string | null }[];
     expect((await jobs(w.fx1)).map((j) => j.workOrderId).sort()).toEqual([a.id, b.id].sort());
     expect(await jobs(w.sl1)).toMatchObject([{ workOrderId: a.id, planned: true, startedAt: null, waiting: false }]);
     // Released after the plan: listed once it is started on the machine, first because it runs.
@@ -451,6 +477,39 @@ describe("jobs of a machine", () => {
     expect(now).toHaveLength(3);
     expect(now[0]).toMatchObject({ workOrderId: c.id, planned: false, startedAt: t.clock.now().toISOString() });
     await w.planner.get(`/planning/schedule/machines/${randomUUID()}/jobs`).expect(404);
+  });
+
+  it("shows what is still to do by default, page by page, and filters on the server", async () => {
+    await continuousShifts();
+    await rates();
+    const wos: { id: string }[] = [];
+    for (const qty of [1000, 2000, 3000]) wos.push(await newWo(w.pjo, qty, [w.print]));
+    const run = (await w.planner.post("/planning/schedule/runs", {}).expect(201)).body.data;
+    await w.planner.post(`/planning/schedule/runs/${run.id}/apply`).expect(200);
+    const list = async (qs = "") => (await w.planner.get(`/planning/schedule/machines/${w.fx1}/jobs?${qs}`).expect(200)).body as { data: { id: string; workOrderId: string; woNo: string; canPutFirst: boolean }[]; meta: { total: number; pageCount: number; counts: { open: number; canPutFirst: number } } };
+
+    const all = await list();
+    expect(all.meta).toMatchObject({ total: 3, counts: { open: 3, canPutFirst: 2 }, running: null, machine: { code: "FX-01" } });
+    expect(all.data.map((j) => j.canPutFirst)).toEqual([false, true, true]);
+    // Page 2 keeps the order, and still knows there are jobs before it.
+    const second = await list("page=2&pageSize=2");
+    expect(second.meta).toMatchObject({ total: 3, pageCount: 2 });
+    expect(second.data).toEqual([all.data[2]]);
+
+    // Finished and cancelled jobs leave the default list.
+    await t.db.workOrderProcess.update({ where: { id: all.data[0]!.id }, data: { status: "COMPLETED" } });
+    await t.db.workOrder.update({ where: { id: all.data[1]!.workOrderId }, data: { status: "CANCELLED" } });
+    const ids = async (qs?: string) => (await list(qs)).data.map((j) => j.id).sort();
+    const of = (...n: number[]) => n.map((i) => all.data[i]!.id).sort();
+    expect(await ids()).toEqual(of(2));
+    expect(await ids("show=done")).toEqual(of(0, 1));
+    expect(await ids("show=all")).toEqual(of(0, 1, 2));
+    expect(await ids("show=all&status=CANCELLED")).toEqual(of(1));
+    expect(await ids(`show=all&woNo=${all.data[0]!.woNo}`)).toEqual(of(0));
+    expect(await ids("show=all&qtyFrom=2000&qtyTo=2000")).toEqual(all.data.filter((j) => j.workOrderId === wos[1]!.id).map((j) => j.id));
+    expect(await ids("show=all&priority=URGENT")).toEqual([]);
+    expect(await ids("show=all&startTo=2000-01-01")).toEqual([]);
+    await w.planner.get(`/planning/schedule/machines/${w.fx1}/jobs?status=NONSENSE`).expect(422);
   });
 });
 

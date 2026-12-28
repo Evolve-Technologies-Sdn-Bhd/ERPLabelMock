@@ -2,7 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import type { Deps } from "../../deps";
 import { DAY_KEY } from "../../lib/day";
-import { body, changes, idParam, ok, params, query } from "../../lib/http";
+import { body, changes, idParam, listQuery, ok, pageMeta, params, query } from "../../lib/http";
 import { requireAnyPermission, requirePermission } from "../../middleware/auth";
 import { requireUser } from "../../middleware/context";
 import { cancelInterruption, interruptionsForBoard } from "../shopfloor/cut-queue.service";
@@ -20,6 +20,27 @@ const settingsSchema = z.object({
   horizonDays: z.number({ message: "Enter 1 to 60 days" }).int("Enter whole days").min(1, "Enter 1 to 60 days").max(60, "Enter 1 to 60 days"),
   frozenHours: z.number({ message: "Enter 0 to 72 hours" }).min(0, "Enter 0 to 72 hours").max(72, "Enter 0 to 72 hours"),
   finishHours: z.number({ message: "Enter 0 to 240 hours" }).min(0, "Enter 0 to 240 hours").max(240, "Enter 0 to 240 hours"),
+});
+
+const day = z.string().regex(DAY_KEY).optional();
+const text = z.string().trim().max(100).optional();
+const whole = z.coerce.number().int().min(0).optional();
+const machineJobsQuery = listQuery(["start"] as const).extend({
+  show: z.enum(["open", "done", "all"]).default("open"),
+  woNo: text,
+  partCode: text,
+  process: text,
+  startFrom: day,
+  startTo: day,
+  endFrom: day,
+  endTo: day,
+  qtyFrom: whole,
+  qtyTo: whole,
+  priority: z.enum(["LOW", "NORMAL", "HIGH", "URGENT"]).optional(),
+  requiredFrom: day,
+  requiredTo: day,
+  status: z.enum(["PENDING", "RUNNING", "PAUSED", "COMPLETED", "ON_HOLD", "CANCELLED"]).optional(),
+  late: z.enum(["true"]).optional(),
 });
 
 export function scheduleRoutes(deps: Deps) {
@@ -60,10 +81,12 @@ export function scheduleRoutes(deps: Deps) {
     res.json(ok(await deliveryCheck(db, deps.now())));
   });
 
-  /** Every Job Order step assigned to a machine, on any day. */
+  /** Job Order steps assigned to a machine, on any day (default: those still to do). */
   r.get("/schedule/machines/:id/jobs", VIEW, async (req, res) => {
     const { id } = params(req, idParam);
-    res.json(ok(await machineJobs(db, deps.now(), id)));
+    const { page, pageSize, late, ...f } = query(req, machineJobsQuery);
+    const { rows, ...meta } = await machineJobs(db, deps.now(), id, { ...f, late: !!late });
+    res.json(ok(rows.slice((page - 1) * pageSize, page * pageSize), { ...pageMeta(page, pageSize, rows.length), ...meta }));
   });
 
   r.get("/schedule/runs", VIEW, async (_req, res) => {

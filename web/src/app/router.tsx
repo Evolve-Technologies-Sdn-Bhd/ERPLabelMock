@@ -68,6 +68,7 @@ const IssueMaterialJourney = lazyNamed(() => import("@/modules/planning/issue-jo
 const IqcReceivingJourney = lazyNamed(() => import("@/modules/qc/iqc-journey"), "IqcReceivingJourney");
 const NewPjoJourneyPage = lazyNamed(() => import("@/modules/planning/new-pjo-journey"), "NewPjoJourneyPage");
 const MachineSchedulePage = lazyNamed(() => import("@/modules/planning/schedule-page"), "MachineSchedulePage");
+const MachineJobsPage = lazyNamed(() => import("@/modules/planning/machine-jobs-page"), "MachineJobsPage");
 const HandheldDevicePage = lazyNamed(masters, "HandheldDevicePage");
 const LabelTemplatesPage = lazyNamed(() => import("@/modules/labels/templates-page"), "LabelTemplatesPage");
 const JobOrderDetailPage = lazyNamed(orders, "JobOrderDetailPage");
@@ -231,6 +232,7 @@ const MODULE_ROUTES: [string, string, ComponentType][] = [
   ["/qc/iqc-check-in-out/receive", "qc.iqc.inspect", IqcReceivingJourney],
   ["/planning/production-job-order/:id", "planning.pjo.view", PjoDetailPage],
   ["/planning/job-order/:id", "planning.jo.view", JobOrderDetailPage],
+  ["/planning/machine-schedule/:id", "planning.schedule.view", MachineJobsPage],
   ["/planning/material-requisition-sheet/:id", "planning.mrs.view", MrsDetailPage],
   ["/planning/production-order-complete-utility/:id", "planning.pjo.view", CompletionDetailPage],
   ["/qc/iqc-check-in-out/:id", "qc.iqc.view", IqcDetailPage],

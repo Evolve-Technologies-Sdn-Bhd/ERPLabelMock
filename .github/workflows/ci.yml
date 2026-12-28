@@ -1,0 +1,72 @@
+# Checks every pull request and every change of main: typecheck, build and the server tests.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Typecheck and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # Each build typechecks its own workspace first.
+      - run: npm run build
+
+  # The suites of one database run one file at a time, so each part has its own MySQL.
+  test:
+    name: Server tests ${{ matrix.part }}/4
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          # Throwaway database of this run only.
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+          MYSQL_DATABASE: label_mes_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      NODE_ENV: test
+      DATABASE_URL: mysql://root@127.0.0.1:3306/label_mes_test
+      TEST_DATABASE_URL: mysql://root@127.0.0.1:3306/label_mes_test
+      PASSWORD_PEPPER: ci-only-value-never-used-outside-this-run
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm --workspace server run db:generate
+      - run: npm --workspace server run test -- --shard=${{ matrix.part }}/4

@@ -24,7 +24,8 @@ npm --workspace server run db:seed:breakdown # DEV ONLY machine breaks down mid-
 npm --workspace server run bootstrap:admin -- --username … --name "…"
 ```
 
-Run typecheck, test and build before declaring work done.
+Run typecheck, test and build before declaring work done. GitHub Actions (`.github/workflows/ci.yml`) runs all three on every pull request and on main;
+its server tests run in four parts, each with its own MySQL, so they need nothing from this computer.
 
 ## Rules
 

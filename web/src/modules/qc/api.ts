@@ -8,7 +8,9 @@ import { api, qs } from "@/lib/api";
 export type QcType = "IQC" | "OQC";
 /** IPQC = first article and in-process checks, SETUP = machine set-up sheet; they have templates but no lot. */
 export type TemplateType = QcType | "IPQC" | "SETUP" | "PARAMETERS";
-export type QcStatus = "IN_INSPECTION" | "PASSED" | "PENDING_DISPOSITION" | "ACCEPTED" | "REJECTED" | "REWORK" | "RETURNED";
+export type QcStatus = "IN_INSPECTION" | "PASSED" | "PENDING_DISPOSITION" | "ACCEPTED" | "REJECTED" | "REWORK" | "RETURNED" | "SKIPPED";
+/** The lot may be used, or get shipping labels (same as LABEL_READY on the server). */
+export const isReleased = (s: QcStatus) => s === "PASSED" || s === "ACCEPTED" || s === "SKIPPED";
 export type Disposition = "USE_AS_IS" | "REJECT" | "REWORK" | "RETURN_TO_SUPPLIER";
 export type Severity = "MINOR" | "MAJOR" | "CRITICAL";
 export type DefectCategory = "PRINT" | "COLOUR" | "REGISTRATION" | "DIE_CUT" | "MATERIAL" | "ADHESIVE" | "LAMINATION" | "SLITTING" | "WINDING" | "CONTAMINATION" | "PACKAGING" | "OTHER";

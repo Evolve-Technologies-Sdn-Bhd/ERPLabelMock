@@ -6,10 +6,10 @@ import { Link, useParams } from "react-router";
 import { ErrorState, LoadingState, PageHeader } from "@/components/common";
 import { Journey, NextJourney, type JourneyStep } from "@/components/journey";
 import { StatusBadge } from "@/components/status";
-import { Button, Card, Input, Select } from "@/components/ui";
+import { Button, Card, Dialog, Field, Input, Select, Textarea } from "@/components/ui";
 import { api, ApiError, qs } from "@/lib/api";
 import { useAuth } from "@/stores/auth";
-import { useLabelTemplates, useReadyLots, type InspectionRow, type LabelDestination, type OqcCandidate } from "@/modules/qc/api";
+import { isReleased, useLabelTemplates, useReadyLots, type InspectionRow, type LabelDestination, type OqcCandidate } from "@/modules/qc/api";
 import { DestinationChoice } from "@/modules/qc/label-destination";
 import { CompleteDialog } from "./completion-pages";
 import { useCompletion } from "./ops-api";
@@ -43,6 +43,7 @@ export function FinishOrderJourney({ pjoId }: { pjoId?: string } = {}) {
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [oqcQty, setOqcQty] = useState<Record<string, string>>({});
   const [label, setLabel] = useState<Record<string, { templateId: string; perCarton: string; destination: LabelDestination | null }>>({});
+  const [skipping, setSkipping] = useState<OqcCandidate | null>(null);
   const [closing, setClosing] = useState(false);
 
   if (check.isPending) return <LoadingState />;
@@ -72,7 +73,7 @@ export function FinishOrderJourney({ pjoId }: { pjoId?: string } = {}) {
   const done: Record<StepId, boolean> = {
     jobs: (single ? openJobs.every((w) => w.processesDone) : openJobs.length === 0) && c.jobOrders.length > 0,
     oqc: myLots.length > 0 && pendingLots.length === 0 && myCandidates.length === 0,
-    labels: myLots.some((l) => l.status === "PASSED" || l.status === "ACCEPTED") && myReady.length === 0,
+    labels: myLots.some((l) => isReleased(l.status)) && myReady.length === 0,
     close: closed,
   };
   const steps: JourneyStep<StepId>[] = [
@@ -140,6 +141,11 @@ export function FinishOrderJourney({ pjoId }: { pjoId?: string } = {}) {
                     </span>
                     <span className="flex-1" />
                     <Input inputMode="decimal" value={oqcQty[x.id] ?? x.availableQty} onChange={(e) => setOqcQty((m) => ({ ...m, [x.id]: e.target.value }))} className="w-32" aria-label={`${x.woNo} quantity`} />
+                    {can("qc.oqc.skip") && (
+                      <Button size="sm" disabled={busy !== null || !(Number(oqcQty[x.id] ?? x.availableQty) > 0)} onClick={() => setSkipping(x)}>
+                        Skip OQC
+                      </Button>
+                    )}
                     <Button size="sm" variant="primary" loading={busy === `oqc-${x.id}`} onClick={() => void act(`oqc-${x.id}`, () => api.post("/qc/oqc", { workOrderId: x.id, qty: oqcQty[x.id] ?? x.availableQty }))}>
                       Check In to OQC
                     </Button>
@@ -176,10 +182,12 @@ export function FinishOrderJourney({ pjoId }: { pjoId?: string } = {}) {
         </Card>
       )}
 
+      {skipping && <SkipOqcDialog lot={skipping} qty={oqcQty[skipping.id] ?? skipping.availableQty} onClose={() => setSkipping(null)} onDone={refresh} />}
+
       {step === "labels" && (
         <Card title="3. Shipping labels">
           {!myReady.length ? (
-            <p className="text-sm text-muted">{myLots.some((l) => l.status === "PASSED" || l.status === "ACCEPTED") ? "Every released quantity has labels." : "Nothing released by QC yet."}</p>
+            <p className="text-sm text-muted">{myLots.some((l) => isReleased(l.status)) ? "Every released quantity has labels." : "Nothing released by QC yet."}</p>
           ) : (
             <ul className="space-y-3">
               {myReady.map((r) => {
@@ -264,5 +272,44 @@ export function FinishOrderJourney({ pjoId }: { pjoId?: string } = {}) {
       )}
       {closing && <CompleteDialog check={c} onClose={() => setClosing(false)} />}
     </>
+  );
+}
+
+/** Release finished labels for shipping labels without an inspection; the reason is kept on the lot. */
+function SkipOqcDialog({ lot, qty, onClose, onDone }: { lot: OqcCandidate; qty: string; onClose: () => void; onDone: () => Promise<unknown> }) {
+  const [reason, setReason] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const save = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      await api.post("/qc/oqc/skip", { workOrderId: lot.id, qty, reason });
+      await onDone();
+      onClose();
+    } catch (e) {
+      setError(msg(e));
+      setSaving(false);
+    }
+  };
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title="Skip OQC?"
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" loading={saving} disabled={!reason.trim()} onClick={() => void save()}>
+            Skip OQC
+          </Button>
+        </>
+      }
+    >
+      <p className="mb-3 text-sm">
+        {formatQty(qty)} {lot.uom} of {lot.woNo} will be ready for shipping labels without an inspection. It is recorded as skipped, not passed.
+      </p>
+      <Field label="Reason" required error={error ?? undefined}>{(p) => <Textarea {...p} rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />}</Field>
+    </Dialog>
   );
 }

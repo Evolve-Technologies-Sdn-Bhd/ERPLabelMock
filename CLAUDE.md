@@ -142,6 +142,9 @@ Run typecheck, test and build before declaring work done.
   `qc.*.disposition` only; one reinspection after REWORK; OQC total ≤ last
   process good output). Inspections copy template checks at Check In; labels
   freeze printed values; reprints need `qc.label.reprint` + reason.
+- **Skip OQC (2026-12-28, user request):** `skipOqc()` (`POST /qc/oqc/skip`, `qc.oqc.skip`: QC Inspector and QC Supervisor) releases finished output for
+  shipping labels without an inspection: an OQC lot with status SKIPPED, no result (never counted as a pass), reason in `remarks`, no Inspector on its labels.
+  Refused while a lot of the job failed and is not put right. Button next to Check In to OQC (handheld, Finish order). Released = `LABEL_READY` / `isReleased()`.
 - **Printed documents (2026-11-24, `server/src/modules/documents`, `web/src/modules/documents`):**
   every printable record (PJO, Job Order traveller, MRS, Master Card, IQC / OQC
   report) prints through `PrintDocumentButton` with a **document template**

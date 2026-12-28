@@ -31,7 +31,7 @@ interface Downtime {
 
 export const useDowntimeReasons = () => useQuery({ queryKey: ["hh", "downtime-reasons"], queryFn: () => api.get<{ id: string; code: string; description: string }[]>("/shopfloor/downtime-reasons"), staleTime: 60_000 });
 
-/** Machine Output Control › Stops. */
+/** Machine Downtime › stops during a job. */
 export function DowntimeList() {
   const { get, set, page } = useUrlFilters();
   const machines = useMachines({ status: "ACTIVE" });

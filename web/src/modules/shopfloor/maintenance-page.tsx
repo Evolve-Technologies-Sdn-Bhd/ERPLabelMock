@@ -11,7 +11,7 @@ import { formatDate, formatDateTime, formatQty } from "@/lib/utils";
 import { useAuth } from "@/stores/auth";
 import { useMachines, type MachineStatus } from "@/modules/planning/api";
 
-/** Shopfloor › Machine Maintenance: plans per machine and their work orders. Breakdowns stay under Machine Output Control. */
+/** Shopfloor › Machine Maintenance: plans per machine and their work orders. Breakdowns are on Machine Downtime. */
 
 interface MachineRef {
   id: string;

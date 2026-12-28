@@ -299,6 +299,9 @@ Run typecheck, test and build before declaring work done.
   Days ahead, frozen window and QC and packing hours are one row (`schedule_settings`, `schedule-settings.ts`, Settings button), read by
   every calculation: never an entry or a parameter of one. Put first ignores the frozen window for its own run only. On screen say Replan and
   Put first; "auto schedule" in these notes = the same calculation. The plan still doesn't follow a breakdown, priority, shift or speed change by itself.
+- **Shopfloor pages (2026-12-28, user request):** one concept per page, no tabs (`monitor-pages.tsx`). Machine Output Control = machines now, then one table
+  of output (per machine also running hours, breakdown hours, utilisation). Check In/Check Out, Machine Downtime (breakdowns + stops) and Machine Change
+  are their own menu pages; old `?tab=` links redirect (`OldOutputTabs`, router).
 - **Production time (2026-12-08, user request):** no production in a break,
   during a breakdown or outside the shifts. `workedSpans()` (`calendar.rules.ts`)
   is the one rule for sessions: timeline, session list and utilisation use it

@@ -292,12 +292,12 @@ export function dashboardBuilder(deps: Deps) {
       machineRows.sort((a, b) => (rank[a.status] ?? 9) - (rank[b.status] ?? 9) || a.code.localeCompare(b.code));
       out.floor = { counts, machines: machineRows, output: chart, runningSessions: sessions.length };
       for (const b of breakdowns)
-        alerts.push({ key: `bd-${b.id}`, severity: "critical", type: "Machine breakdown", record: b.machine.code, reason: `${b.breakdownNo} · ${humanize(b.reason)} · ${b.status === "OPEN" ? "waiting for maintenance" : "under maintenance"}.`, at: b.reportedAt, role: "Maintenance", action: "Repair, then release the machine", path: "/shopfloor/machine-output-control?tab=breakdowns" });
+        alerts.push({ key: `bd-${b.id}`, severity: "critical", type: "Machine breakdown", record: b.machine.code, reason: `${b.breakdownNo} · ${humanize(b.reason)} · ${b.status === "OPEN" ? "waiting for maintenance" : "under maintenance"}.`, at: b.reportedAt, role: "Maintenance", action: "Repair, then release the machine", path: "/shopfloor/machine-downtime" });
       for (const c of changes)
-        alerts.push({ key: `mc-${c.id}`, severity: "medium", type: "Machine change waiting", record: "Machine change", reason: c.reason, at: c.requestedAt, role: "Production Supervisor", action: "Approve or reject the change", path: "/shopfloor/machine-output-control?tab=changes" });
+        alerts.push({ key: `mc-${c.id}`, severity: "medium", type: "Machine change waiting", record: "Machine change", reason: c.reason, at: c.requestedAt, role: "Production Supervisor", action: "Approve or reject the change", path: "/shopfloor/machine-change" });
       const startOfToday = dayRange(todayKey).start;
       for (const s of sessions.filter((x) => x.checkInAt < startOfToday))
-        alerts.push({ key: `ses-${s.id}`, severity: "medium", type: "Session open since a previous day", record: s.workOrder.woNo, reason: `${s.sessionNo} checked in ${dayKey(s.checkInAt)} by ${names.get(s.operatorId) ?? "an operator"}; not checked out.`, at: s.checkInAt, role: "Production Supervisor", action: "Check Out the session", path: "/shopfloor/machine-output-control?tab=history&status=RUNNING" });
+        alerts.push({ key: `ses-${s.id}`, severity: "medium", type: "Session open since a previous day", record: s.workOrder.woNo, reason: `${s.sessionNo} checked in ${dayKey(s.checkInAt)} by ${names.get(s.operatorId) ?? "an operator"}; not checked out.`, at: s.checkInAt, role: "Production Supervisor", action: "Check Out the session", path: "/shopfloor/check-in-out?status=RUNNING" });
     }
 
     // ----- Operator: my running sessions ----------------------------------------
@@ -414,7 +414,7 @@ export function dashboardBuilder(deps: Deps) {
     if (seeFloor)
       jobs.push(
         db.machineBreakdown.findMany({ orderBy: { reportedAt: "desc" }, take, select: { reportedAt: true, reportedById: true, breakdownNo: true, reason: true, machine: { select: { code: true } } } })
-          .then((rows) => void activity.push(...rows.map((b) => ({ at: b.reportedAt, kind: "fail", text: `Breakdown reported · ${b.machine.code} (${humanize(b.reason)})`, record: b.breakdownNo, path: "/shopfloor/machine-output-control?tab=breakdowns", userId: b.reportedById })))),
+          .then((rows) => void activity.push(...rows.map((b) => ({ at: b.reportedAt, kind: "fail", text: `Breakdown reported · ${b.machine.code} (${humanize(b.reason)})`, record: b.breakdownNo, path: "/shopfloor/machine-downtime", userId: b.reportedById })))),
       );
     await Promise.all(jobs);
     activity.sort((a, b) => b.at.getTime() - a.at.getTime());
@@ -559,7 +559,7 @@ export function dashboardRoutes(deps: Deps) {
       jobs.push(
         db.machine
           .findMany({ where: { OR: [{ code: { contains: term } }, { name: { contains: term } }] }, take, orderBy: { code: "asc" } })
-          .then((rows) => void hits.push(...rows.map((x) => ({ type: "Machine", label: x.code, detail: `${x.name} · ${humanize(x.status).toLowerCase()}`, path: `/shopfloor/machine-output-control?tab=history&machineId=${x.id}` })))),
+          .then((rows) => void hits.push(...rows.map((x) => ({ type: "Machine", label: x.code, detail: `${x.name} · ${humanize(x.status).toLowerCase()}`, path: `/shopfloor/check-in-out?machineId=${x.id}` })))),
       );
     await Promise.all(jobs);
     const up = term.toUpperCase();

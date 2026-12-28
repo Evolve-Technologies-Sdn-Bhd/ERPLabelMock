@@ -1,10 +1,9 @@
-import { withParams } from "@/components/forms";
 import { useColumnFilters } from "@/components/list-filters";
 import { useQuery } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { DataTable, ErrorState, LoadingState, PageHeader, SearchInput, Tabs, type Column } from "@/components/common";
+import { DataTable, ErrorState, LoadingState, PageHeader, SearchInput, type Column } from "@/components/common";
 import { checkoutLabel, StatusBadge } from "@/components/status";
 import { Button, Checkbox, Dialog, Field, Input, Select } from "@/components/ui";
 import { api, qs } from "@/lib/api";
@@ -69,77 +68,95 @@ const minutes = (m: number) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h $
 const today = () => new Date().toISOString().slice(0, 10);
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 
-type Tab = "board" | "output" | "utilization" | "stops" | "breakdowns" | "changes" | "history";
+interface Summary {
+  machinesByStatus: Record<string, number>;
+  pendingMachineChanges: number;
+  activeWorkOrders: number;
+}
 
-/** Shopfloor › Machine Output Control: consolidated monitoring for supervisors and planners. */
+/** Shopfloor › Machine Output Control: what every machine does now, then what it made in a period. One page, no tabs (user request 2026-12-28). */
 export function MachineOutputControlPage() {
-  const { can } = useAuth();
-  const [params, setParams] = useSearchParams();
-  // WIP Check In/Check Out history is a tab here (merged 2026-12-04); some roles only see that tab.
-  const monitor = can("shopfloor.output.view");
-  const history = can("shopfloor.wip.view");
-  // Everybody on the floor may request a machine change, so operators get that tab too.
-  const changes = monitor || can("shopfloor.machine.change");
-  const allowed: Tab[] = [...(monitor ? (["board", "output", "utilization", "stops", "breakdowns"] as const) : []), ...(changes ? (["changes"] as const) : []), ...(history ? (["history"] as const) : [])];
-  const asked = params.get("tab") as Tab;
-  const tab = allowed.includes(asked) ? asked : allowed[0]!;
-  const summary = useQuery({
-    enabled: monitor,
-    queryKey: ["shopfloor", "summary"],
-    queryFn: () => api.get<{ machinesByStatus: Record<string, number>; runningSessions: number; pendingMachineChanges: number; openBreakdowns: number; activeWorkOrders: number }>("/shopfloor/summary"),
-    refetchInterval: 30_000,
-  });
+  const summary = useQuery({ queryKey: ["shopfloor", "summary"], queryFn: () => api.get<Summary>("/shopfloor/summary"), refetchInterval: 30_000 });
   const s = summary.data;
+  const figures: { label: string; n: number; tone?: "danger" | "warning"; to?: string }[] = s
+    ? [
+        { label: "Running", n: s.machinesByStatus.RUNNING ?? 0 },
+        { label: "Available", n: s.machinesByStatus.AVAILABLE ?? 0 },
+        { label: "Idle (work paused)", n: s.machinesByStatus.IDLE ?? 0 },
+        { label: "Breakdown / Maintenance", n: (s.machinesByStatus.BREAKDOWN ?? 0) + (s.machinesByStatus.MAINTENANCE ?? 0), tone: "danger", to: "/shopfloor/machine-downtime" },
+        { label: "Machine changes waiting", n: s.pendingMachineChanges, tone: "warning", to: "/shopfloor/machine-change" },
+        { label: "Active Job Orders", n: s.activeWorkOrders },
+      ]
+    : [];
   return (
     <>
       <PageHeader
         title="Machine Output Control"
         description="What every machine is doing now, and what it has produced."
-        crumbs={[{ label: "Machine Output Control" }]}
+        crumbs={[{ label: "Shopfloor" }, { label: "Machine Output Control" }]}
       />
       {s && (
-        <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-          {(
-            [
-              ["Running", s.machinesByStatus.RUNNING ?? 0, "primary"],
-              ["Available", s.machinesByStatus.AVAILABLE ?? 0, "success"],
-              ["Idle (work paused)", s.machinesByStatus.IDLE ?? 0, "info"],
-              ["Breakdown / Maintenance", (s.machinesByStatus.BREAKDOWN ?? 0) + (s.machinesByStatus.MAINTENANCE ?? 0), "danger"],
-              ["Machine changes waiting", s.pendingMachineChanges, "warning"],
-              ["Active Job Orders", s.activeWorkOrders, "neutral"],
-            ] as const
-          ).map(([label, n, tone]) => (
-            <div key={label} className={cn("rounded-md edge px-3 py-2", n > 0 && tone === "danger" ? "bg-danger-fill text-on-fill" : n > 0 && tone === "warning" ? "bg-warning-fill text-on-fill" : "bg-surface")}>
-              <p className="text-xs">{label}</p>
-              <p className="text-2xl font-bold tabular-nums">{n}</p>
-            </div>
-          ))}
+        <div className="mb-5 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+          {figures.map(({ label, n, tone, to }) => {
+            const look = cn("rounded-md edge px-3 py-2", n > 0 && tone === "danger" ? "bg-danger-fill text-on-fill" : n > 0 && tone === "warning" ? "bg-warning-fill text-on-fill" : "bg-surface");
+            const body = (
+              <>
+                <p className="text-xs">{label}</p>
+                <p className="text-2xl font-bold tabular-nums">{n}</p>
+              </>
+            );
+            return to ? (
+              <Link key={label} to={to} className={cn(look, "hover:underline")}>
+                {body}
+              </Link>
+            ) : (
+              <div key={label} className={look}>
+                {body}
+              </div>
+            );
+          })}
         </div>
       )}
-      <Tabs<Tab>
-        value={tab}
-        onChange={(t) => setParams(withParams({ tab: t === allowed[0] ? null : t }))}
-        tabs={[
-          ...(monitor
-            ? [
-                { id: "board" as const, label: "Machines" },
-                { id: "output" as const, label: "Output" },
-                { id: "utilization" as const, label: "Utilisation & downtime" },
-                { id: "stops" as const, label: "Stops" },
-                { id: "breakdowns" as const, label: `Breakdowns${s?.openBreakdowns ? ` (${s.openBreakdowns} open)` : ""}` },
-              ]
-            : []),
-          ...(changes ? [{ id: "changes" as const, label: `Machine changes${s?.pendingMachineChanges ? ` (${s.pendingMachineChanges})` : ""}` }] : []),
-          ...(history ? [{ id: "history" as const, label: "WIP Check In/Check Out" }] : []),
-        ]}
+      <MachineBoard />
+      <h2 className="mt-8 mb-2 font-display text-lg font-semibold">Output and utilisation</h2>
+      <OutputSummary />
+    </>
+  );
+}
+
+/** Shopfloor › Machine Downtime: machines that broke down, and stops while the job stays checked in. */
+export function MachineDowntimePage() {
+  const { can } = useAuth();
+  return (
+    <>
+      <PageHeader title="Machine Downtime" description="Why machines were not producing: breakdowns to repair and release, and short stops during a job." crumbs={[{ label: "Shopfloor" }, { label: "Machine Downtime" }]} />
+      <h2 className="mb-2 font-display text-lg font-semibold">Breakdowns</h2>
+      <Breakdowns />
+      {can("shopfloor.output.view") && (
+        <>
+          <h2 className="mt-8 mb-2 font-display text-lg font-semibold">Stops during a job</h2>
+          <DowntimeList />
+        </>
+      )}
+    </>
+  );
+}
+
+/** Shopfloor › Check In/Check Out: every production session (Check In = start, Check Out = end). */
+export function CheckInOutPage() {
+  return (
+    <>
+      <PageHeader
+        title="Check In/Check Out"
+        description="Every time work started and ended on a machine, with its output. Recorded from the handheld."
+        crumbs={[{ label: "Shopfloor" }, { label: "Check In/Check Out" }]}
+        actions={
+          <a href="/hh" target="_blank" rel="noreferrer">
+            <Button>Open handheld app</Button>
+          </a>
+        }
       />
-      {tab === "board" && <MachineBoard />}
-      {tab === "output" && <OutputSummary />}
-      {tab === "utilization" && <Utilization />}
-      {tab === "stops" && <DowntimeList />}
-      {tab === "breakdowns" && <Breakdowns />}
-      {tab === "changes" && <MachineChanges />}
-      {tab === "history" && <CheckInOutHistory />}
+      <CheckInOutHistory />
     </>
   );
 }
@@ -151,14 +168,20 @@ function MachineBoard() {
   if (board.isPending) return <LoadingState />;
   if (board.error) return <ErrorState error={board.error} onRetry={() => void board.refetch()} />;
   if (!board.data.length) return <p className="py-10 text-center text-sm text-muted">No active machines. Add machines under Master Data › Machine.</p>;
+  // Machines with something to follow get a full card; the others only a small one, so the output below stays near.
+  const active = board.data.filter((m) => m.session || m.openBreakdown);
+  const free = board.data.filter((m) => !m.session && !m.openBreakdown);
   return (
     <>
-      <div className="mb-2 flex items-center justify-end gap-2 text-xs text-muted">
-        Refreshes every 15 seconds
-        <Button size="sm" variant="ghost" icon={<RefreshCw className="size-4" />} onClick={() => void board.refetch()} aria-label="Refresh now" />
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h2 className="font-display text-lg font-semibold">Machines now</h2>
+        <span className="flex items-center gap-2 text-xs text-muted">
+          Refreshes every 15 seconds
+          <Button size="sm" variant="ghost" icon={<RefreshCw className="size-4" />} onClick={() => void board.refetch()} aria-label="Refresh now" />
+        </span>
       </div>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {board.data.map((m) => {
+      {active.length > 0 && <div className="mb-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {active.map((m) => {
           const pct = m.session && Number(m.session.target) ? Math.min(100, Math.round((Number(m.session.processGood) / Number(m.session.target)) * 100)) : 0;
           return (
             <div key={m.id} className="flex min-w-0 flex-col rounded-md edge lift bg-surface p-3 sm:p-4">
@@ -195,24 +218,44 @@ function MachineBoard() {
                     <div className="h-full bg-action" style={{ width: `${pct}%` }} />
                   </div>
                 </div>
-              ) : m.openBreakdown ? (
-                <p className="mt-3 text-sm text-danger">
-                  {reasonLabel(m.openBreakdown.reason)} since {formatDateTime(m.openBreakdown.reportedAt)} ({m.openBreakdown.breakdownNo})
-                </p>
               ) : (
-                <p className="mt-3 text-sm text-muted">No job running.</p>
-              )}
-              {can("shopfloor.breakdown.release") && !m.session && !m.openBreakdown && (
-                <div className="mt-auto pt-3">
-                  <Button size="sm" onClick={() => setStatusFor(m)}>
-                    Set status
-                  </Button>
-                </div>
+                m.openBreakdown && (
+                  <p className="mt-3 text-sm text-danger">
+                    {reasonLabel(m.openBreakdown.reason)} since {formatDateTime(m.openBreakdown.reportedAt)} (
+                    <Link to="/shopfloor/machine-downtime" className="hover:underline">
+                      {m.openBreakdown.breakdownNo}
+                    </Link>
+                    )
+                  </p>
+                )
               )}
             </div>
           );
         })}
-      </div>
+      </div>}
+      {free.length > 0 && (
+        <>
+          <p className="mb-1.5 text-sm text-muted">No job running ({free.length})</p>
+          <ul className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-5">
+            {free.map((m) => (
+              <li key={m.id} className="flex min-w-0 flex-col gap-1.5 rounded-md edge bg-surface px-3 py-2">
+                <div className="min-w-0">
+                  <p className="font-semibold">{m.code}</p>
+                  <p className="truncate text-xs text-muted" title={m.name}>{m.name}</p>
+                </div>
+                <div className="mt-auto flex flex-wrap items-center justify-between gap-1">
+                  <StatusBadge kind="machine" value={m.status} />
+                  {can("shopfloor.breakdown.release") && (
+                    <Button size="sm" variant="ghost" onClick={() => setStatusFor(m)} aria-label={`Set status of ${m.code}`}>
+                      Set status
+                    </Button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       {statusFor && <MachineStatusDialog machine={statusFor} onClose={() => setStatusFor(null)} />}
     </>
   );
@@ -288,16 +331,48 @@ function useRange() {
   return { iso, controls };
 }
 
+interface OutputRow {
+  key: string;
+  label: string;
+  sub: string | null;
+  good: string;
+  reject: string;
+  entries: number;
+  /** Per machine only; a machine no longer active has output but no hours. */
+  hours?: MachineHours;
+}
+interface MachineHours {
+  id: string;
+  code: string;
+  name: string;
+  runningHours: number;
+  downtimeHours: number;
+  breakdowns: number;
+  utilizationPct: number | null;
+}
+
+/** Output in a period; per machine also its running hours, breakdown downtime and utilisation. */
 export function OutputSummary() {
   const { iso, controls } = useRange();
   const [groupBy, setGroupBy] = useState<"machine" | "workOrder" | "process" | "operator">("machine");
-  const rows = useQuery({
-    queryKey: ["shopfloor", "output", groupBy, iso],
-    queryFn: () => api.get<{ key: string; label: string; sub: string | null; good: string; reject: string; entries: number }[]>(`/shopfloor/output-summary${qs({ groupBy, ...iso })}`),
+  const perMachine = groupBy === "machine";
+  const output = useQuery({ queryKey: ["shopfloor", "output", groupBy, iso], queryFn: () => api.get<OutputRow[]>(`/shopfloor/output-summary${qs({ groupBy, ...iso })}`) });
+  const hours = useQuery({
+    enabled: perMachine,
+    queryKey: ["shopfloor", "utilization", iso],
+    queryFn: () => api.get<{ periodHours: number; basis: string; machines: MachineHours[] }>(`/shopfloor/utilization${qs(iso)}`),
   });
+  const pending = output.isPending || (perMachine && hours.isPending);
+  const rows = useMemo(() => {
+    if (!output.data || !perMachine) return output.data;
+    if (!hours.data) return undefined;
+    const made = new Map(output.data.map((r) => [r.key, r]));
+    const machines = hours.data.machines.map((h): OutputRow => ({ key: h.id, label: h.code, sub: h.name, good: "0", reject: "0", entries: 0, ...made.get(h.id), hours: h }));
+    const listed = new Set(machines.map((m) => m.key));
+    return [...machines, ...output.data.filter((r) => !listed.has(r.key))].sort((a, b) => a.label.localeCompare(b.label));
+  }, [output.data, hours.data, perMachine]);
   const label = { machine: "Machine", workOrder: "Job Order", process: "Process", operator: "Operator" }[groupBy];
-  type Row = NonNullable<typeof rows.data>[number];
-  const columns: Column<Row>[] = [
+  const columns: Column<OutputRow>[] = [
     {
       key: "label",
       header: label,
@@ -320,15 +395,35 @@ export function OutputSummary() {
       },
     },
     { key: "entries", header: "Entries", hideOnMobile: true, className: "text-right", cell: (r) => r.entries },
+    ...(perMachine
+      ? ([
+          { key: "run", header: "Running hours", className: "text-right", cell: (r) => <span className="tabular-nums">{r.hours?.runningHours ?? "—"}</span> },
+          { key: "down", header: "Breakdown hours", className: "text-right", cell: (r) => <span className="tabular-nums">{r.hours?.downtimeHours ?? "—"}</span> },
+          { key: "bd", header: "Breakdowns", className: "text-right", hideOnMobile: true, cell: (r) => r.hours?.breakdowns ?? "—" },
+          {
+            key: "u",
+            header: "Utilisation",
+            cell: (r) => (
+              <div className="flex min-w-20 items-center gap-1.5">
+                <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-neutral-soft">
+                  <div className="h-full bg-action" style={{ width: `${Math.min(100, r.hours?.utilizationPct ?? 0)}%` }} />
+                </div>
+                <span className="text-right text-xs tabular-nums">{r.hours?.utilizationPct == null ? "—" : `${r.hours.utilizationPct}%`}</span>
+              </div>
+            ),
+          },
+        ] satisfies Column<OutputRow>[])
+      : []),
   ];
   return (
+    <>
     <DataTable
       columns={columns}
-      rows={rows.data}
+      rows={rows}
       rowKey={(r) => r.key}
-      loading={rows.isPending}
-      error={rows.error}
-      onRetry={() => void rows.refetch()}
+      loading={pending}
+      error={output.error ?? (perMachine ? hours.error : null)}
+      onRetry={() => (void output.refetch(), perMachine && void hours.refetch())}
       toolbar={
         <>
           <Select value={groupBy} onChange={(e) => setGroupBy(e.target.value as typeof groupBy)} className="sm:w-48" aria-label="Group by">
@@ -338,60 +433,16 @@ export function OutputSummary() {
             <option value="operator">Operator-wise</option>
           </Select>
           {controls}
-          <p className="text-xs text-muted sm:ml-auto">Output entries recorded in the period. Job Order rows add up every process.</p>
         </>
       }
       empty={<p className="px-4 py-12 text-center text-sm text-muted">No output recorded in this period.</p>}
     />
-  );
-}
-
-function Utilization() {
-  const { iso, controls } = useRange();
-  const data = useQuery({
-    queryKey: ["shopfloor", "utilization", iso],
-    queryFn: () =>
-      api.get<{ periodHours: number; basis: string; machines: { id: string; code: string; name: string; status: MachineStatus; runningHours: number; downtimeHours: number; breakdowns: number; utilizationPct: number | null }[] }>(`/shopfloor/utilization${qs(iso)}`),
-  });
-  type Row = NonNullable<typeof data.data>["machines"][number];
-  const columns: Column<Row>[] = [
-    { key: "m", header: "Machine", cell: (m) => <span className="font-medium">{m.code}</span> },
-    { key: "s", header: "Status now", cell: (m) => <StatusBadge kind="machine" value={m.status} /> },
-    { key: "run", header: "Running hours", className: "text-right", cell: (m) => <span className="tabular-nums">{m.runningHours}</span> },
-    { key: "down", header: "Breakdown downtime (h)", className: "text-right", cell: (m) => <span className="tabular-nums">{m.downtimeHours}</span> },
-    { key: "bd", header: "Breakdowns", className: "text-right", hideOnMobile: true, cell: (m) => m.breakdowns },
-    {
-      key: "u",
-      header: "Utilisation",
-      cell: (m) => (
-        <div className="flex min-w-32 items-center gap-2">
-          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-neutral-soft">
-            <div className="h-full bg-action" style={{ width: `${Math.min(100, m.utilizationPct ?? 0)}%` }} />
-          </div>
-          <span className="w-12 text-right text-xs tabular-nums">{m.utilizationPct === null ? "—" : `${m.utilizationPct}%`}</span>
-        </div>
-      ),
-    },
-  ];
-  return (
-    <DataTable
-      columns={columns}
-      rows={data.data?.machines}
-      rowKey={(m) => m.id}
-      loading={data.isPending}
-      error={data.error}
-      onRetry={() => void data.refetch()}
-      toolbar={
-        <>
-          {controls}
-          {data.data && (
-            <p className="text-xs text-muted sm:ml-auto">
-              Out of {data.data.periodHours} h. {data.data.basis}
-            </p>
-          )}
-        </>
-      }
-    />
+    <p className="mt-2 text-xs text-muted">
+      Output entries recorded in the period.
+      {groupBy === "workOrder" && " Job Order rows add up every process."}
+      {perMachine && hours.data && ` Utilisation is out of ${hours.data.periodHours} h. ${hours.data.basis}`}
+    </p>
+    </>
   );
 }
 
@@ -478,7 +529,7 @@ function Breakdowns() {
         error={list.error}
         onRetry={() => void list.refetch()}
         toolbar={
-          <Select value={status} onChange={(e) => (setStatus(e.target.value), setPage(1))} className="sm:w-48" aria-label="Status">
+          <Select value={status} onChange={(e) => (setStatus(e.target.value), setPage(1))} className="sm:w-64" aria-label="Status">
             <option value="open">Open + under maintenance</option>
             <option value="RESOLVED">Resolved</option>
             <option value="">All</option>
@@ -605,7 +656,8 @@ function RequestChange({ onClose }: { onClose: () => void }) {
   );
 }
 
-function MachineChanges() {
+/** Shopfloor › Machine Change: requests to move a job to another machine, and their decisions. */
+export function MachineChangePage() {
   const { can } = useAuth();
   const [requesting, setRequesting] = useState(false);
   const toast = useToast();
@@ -668,6 +720,18 @@ function MachineChanges() {
   ];
   return (
     <>
+    <PageHeader
+      title="Machine Change"
+      description="Jobs asked to move to another machine. Only what is still to be made moves."
+      crumbs={[{ label: "Shopfloor" }, { label: "Machine Change" }]}
+      actions={
+        can("shopfloor.machine.change") && (
+          <Button variant="primary" onClick={() => setRequesting(true)}>
+            {can("shopfloor.machine.change.approve") ? "Change machine" : "Request machine change"}
+          </Button>
+        )
+      }
+    />
     <DataTable
       columns={columns}
       rows={list.data?.data}
@@ -688,11 +752,6 @@ function MachineChanges() {
             <option value="REJECTED">Rejected</option>
             <option value="">All</option>
           </Select>
-          {can("shopfloor.machine.change") && (
-            <Button variant="primary" className="sm:ml-auto" onClick={() => setRequesting(true)}>
-              {can("shopfloor.machine.change.approve") ? "Change machine" : "Request machine change"}
-            </Button>
-          )}
         </>
       }
       empty={<p className="px-4 py-12 text-center text-sm text-muted">No machine changes.</p>}
@@ -721,8 +780,6 @@ interface SessionRow {
   remarks: string | null;
 }
 
-/** Shopfloor › WIP Check In/Check Out: every production session (Check In = start, Check Out = end). */
-/** Check In / Check Out history (Machine Output Control › WIP Check In/Check Out tab). */
 function CheckInOutHistory() {
   const [params, setParams] = useSearchParams();
   const page = Number(params.get("page") ?? 1);
@@ -797,12 +854,6 @@ function CheckInOutHistory() {
   ];
   return (
     <>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-muted">Every production session: Check In starts work on a Job Order at a machine, Check Out ends it with the output. Recorded from the handheld.</p>
-        <a href="/hh" target="_blank" rel="noreferrer">
-          <Button>Open handheld app</Button>
-        </a>
-      </div>
       <DataTable
         columns={columns}
         rows={list.data?.data}

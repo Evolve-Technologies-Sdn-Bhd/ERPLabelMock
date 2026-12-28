@@ -748,7 +748,10 @@ number per product, printed as a QR code or barcode and scanned at material issu
 Assumptions, to be confirmed by the user:
 - The number is `<Material Code>-<running number>` (e.g. PPWG80-330-000001), not a
   GS1 / SGTIN code: that needs the factory's GS1 company prefix. No RFID encoding.
-- The WMS is not connected: the store keys in its receipt (product, quantity per
+- Demo (user request 2026-12-28): material received in the demo WMS (purchase request or Add
+  stock) gets one EPC per material over the whole quantity. In real use the number of EPCs
+  follows the rolls that came: `receiveForDemo()` is the one place to change.
+- The real WMS is not connected: other units are keyed in with New EPC (product, quantity per
   unit, number of units, lot, receipt no.).
 - Scanning is offered, not required: material without an EPC label can still be issued.
 - One unit can be issued in parts; what is left stays on its EPC.

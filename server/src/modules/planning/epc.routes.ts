@@ -4,6 +4,7 @@ import type { Deps } from "../../deps";
 import type { Prisma } from "../../generated/prisma/client";
 import { errors } from "../../lib/errors";
 import { body, idParam, ok, pageMeta, params, query } from "../../lib/http";
+import type { DbOrTx } from "../../lib/prisma";
 import { isQtyInput, maxQ, q, ZERO } from "../../lib/qty";
 import { userNames } from "../../lib/users";
 import { requireAnyPermission, requirePermission } from "../../middleware/auth";
@@ -35,6 +36,8 @@ const view = (x: Prisma.EpcTagGetPayload<{ include: typeof include }>) => ({
   voidReason: x.voidReason,
   createdAt: x.createdAt,
 });
+/** Units as the label and the lists show them. */
+export const epcUnits = async (db: DbOrTx, ids: string[]) => (await db.epcTag.findMany({ where: { id: { in: ids } }, include, orderBy: [{ materialId: "asc" }, { serialNo: "asc" }] })).map(view);
 
 export function epcRoutes(deps: Deps) {
   const r = Router();
@@ -122,10 +125,13 @@ export function epcRoutes(deps: Deps) {
         clientTxnId: z.string().trim().min(8, "Missing transaction id").max(64),
       }),
     );
-    const result = await idempotent(db, a, clientTxnId, "EPC_CREATED", (tx) => receiveUnits(tx, a, input, deps.now()));
+    const result = await idempotent(db, a, clientTxnId, "EPC_CREATED", async (tx) => {
+      if (!(await tx.material.count({ where: { id: input.materialId, status: "ACTIVE" } }))) throw errors.validation([{ path: "materialId", message: "Choose an active product" }]);
+      return receiveUnits(tx, a, input, deps.now());
+    });
     // Read again for the answer: a repeated request shows the units as they are now.
-    const units = await db.epcTag.findMany({ where: { id: { in: result.units.map((u) => u.id) } }, include, orderBy: { serialNo: "asc" } });
-    res.status(result.replayed ? 200 : 201).json(ok({ ...result, units: units.map(view) }));
+    const units = await epcUnits(db, result.units.map((u) => u.id));
+    res.status(result.replayed ? 200 : 201).json(ok({ ...result, units }));
   });
 
   r.post("/:id/void", MANAGE, async (req, res) => {

@@ -75,6 +75,8 @@ export interface StockLot {
   bookedFor: string[];
   prNo: string | null;
   receivedAt: string;
+  /** Label IDs of its units. */
+  epcs: string[];
 }
 /** Labelled cartons kept in stock, per OQC lot. */
 export interface FinishedLot {
@@ -110,7 +112,7 @@ export interface PrLine {
   qty: string;
   received: string;
   remaining: string;
-  lots: { lotRef: string; qty: string; status: LotStatus }[];
+  lots: { lotRef: string; qty: string; status: LotStatus; epcs: string[] }[];
 }
 export interface PurchaseRequest {
   id: string;
@@ -133,4 +135,4 @@ export const useFinishedGoods = (p: { page: number; q?: string }) => useQuery({ 
 export const usePurchaseRequests = (p: ListParams) => useQuery({ queryKey: ["wms", "prs", p], queryFn: () => api.list<PrRow>(`/wms/purchase-requests${qs(p)}`), placeholderData: (prev) => prev });
 export const usePurchaseRequest = (id: string) => useQuery({ queryKey: ["wms", "prs", "detail", id], queryFn: () => api.get<PurchaseRequest>(`/wms/purchase-requests/${id}`), enabled: !!id });
 /** What a WMS button changes on other pages. */
-export const WMS_REFRESH = ["wms", "planning", "qc", "dashboard"];
+export const WMS_REFRESH = ["wms", "planning", "qc", "dashboard", "epc", "master-data"];

@@ -253,7 +253,8 @@ Run typecheck, test and build before declaring work done.
   (System), and Purchase, Sales, WMS shown as "Coming soon" only – don't build them. The sidebar lists the menu
   of the area on screen. `/` stays the Production Whiteboard, in the MES colour like every page with the MES menu. New menu module = add its id to an area.
 - **EPC (2026-12-24, user request):** Core › EPC (`/master-data/epc`, `planning/epc.service.ts`, table `epc_tags`): one label ID per unit the WMS received
-  (roll, tin, box), `<Material Code>-<6 digit running number per product>`, made by keying in the receipt (the demo WMS does not make them). Scanned at issue, additional
+  (roll, tin, box), `<Material Code>-<6 digit running number per product>`, made by itself when the demo WMS receives material (2026-12-28, user request: one EPC per material received, whole
+  quantity, `receiveForDemo()`; demo only, the real count follows the rolls that came) or keyed in with New EPC. Scanned at issue, additional
   issue, return, reject and scrap through `epcForMovement()` inside `recordMovement()`: it gives the line, quantity and lot (IQC rules stay; an MRS the demo WMS handles moves that lot in `moveStock()`), an issue takes from the
   unit, a return gives it back, one with nothing left is refused. Optional: a movement without an EPC still works; an EPC scanned into the lot field counts.
   It follows single units only: never add units up to a stock figure. Label type EPC in Label Templates. `server/tests/epc.test.ts`.

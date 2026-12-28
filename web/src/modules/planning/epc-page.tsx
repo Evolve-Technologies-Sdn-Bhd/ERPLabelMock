@@ -9,11 +9,11 @@ import { Filter, FilterText } from "@/components/table-tools";
 import { Badge, Button, Dialog, Field, Input, Select, Spinner, Textarea, type Tone } from "@/components/ui";
 import { api, qs } from "@/lib/api";
 import { newTxnId } from "@/lib/use-form-error";
-import { formatDate, formatDateTime, formatQty } from "@/lib/utils";
+import { formatDateTime, formatQty } from "@/lib/utils";
 import { NoteConfirmDialog } from "@/modules/bom/bom-dialogs";
-import { RecordLabelDialog } from "@/modules/labels/record-label";
 import { NotInMaster, SupplierNameOptions, SUPPLIER_NAMES_LIST } from "@/modules/master-data/reference-pickers";
 import { useAuth } from "@/stores/auth";
+import { EpcLabels } from "./epc-labels";
 import type { Epc, EpcStatus } from "./epc-scan";
 import { lotNote, MOVEMENT_LABEL, type IqcLot, type MovementType } from "./ops-api";
 
@@ -39,19 +39,6 @@ const STATUS: Record<EpcStatus, [string, Tone]> = { AVAILABLE: ["Not issued", "s
 const EpcBadge = ({ e }: { e: Epc }) => <Badge tone={STATUS[e.status][1]}>{e.status === "AVAILABLE" && Number(e.remaining) < Number(e.qty) ? "Partly issued" : STATUS[e.status][0]}</Badge>;
 const REFRESH = ["epc", "master-data"];
 const FILTERS = ["epcNo", "material", "lot", "supplier", "receipt", "status"] as const;
-
-const labelValues = (e: Epc) => ({
-  epcNo: e.epcNo,
-  materialCode: e.materialCode,
-  description: e.description,
-  serialNo: String(e.serialNo),
-  qty: `${formatQty(e.qty)} ${e.uom}`,
-  lotNo: e.lotRef,
-  supplier: e.supplierName,
-  wmsReceiptRef: e.wmsReceiptRef,
-  receivedAt: formatDate(e.createdAt),
-  remarks: e.remarks,
-});
 
 export function EpcPage() {
   const { can } = useAuth();
@@ -162,11 +149,11 @@ export function EpcPage() {
             )}
           </>
         }
-        empty={<p className="px-4 py-12 text-center text-sm text-muted">{filtered ? "No EPC matches." : "No EPC yet. Make them when the WMS receives a product."}</p>}
+        empty={<p className="px-4 py-12 text-center text-sm text-muted">{filtered ? "No EPC matches." : "No EPC yet. Material received in the WMS gets one by itself."}</p>}
       />
       {adding && <NewEpcDialog onClose={() => setAdding(false)} onCreated={setPrinting} />}
       {printing ? (
-        <RecordLabelDialog type="EPC" title={printing.length === 1 ? `EPC label – ${printing[0]!.epcNo}` : `${printing.length} EPC labels`} values={printing.map(labelValues)} onClose={() => (setPrinting(null), setPicked([]))} />
+        <EpcLabels units={printing} onClose={() => (setPrinting(null), setPicked([]))} />
       ) : (
         get("epc") && <EpcDialog key={get("epc")} id={get("epc")} manage={manage} onPrint={(e) => setPrinting([e])} onClose={() => set({ epc: "", page: get("page") })} />
       )}

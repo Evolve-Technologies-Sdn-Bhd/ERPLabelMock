@@ -185,7 +185,9 @@ export function GenerateDialog({ lot, onClose, onDone }: { lot: ReadyLot; onClos
   const toast = useToast();
   const templates = useLabelTemplates({ status: "ACTIVE", type: "SHIPPING" });
   const { field, handle } = useFormError();
-  const [form, setForm] = useState({ templateId: "", totalQty: lot.remainingQty, qtyPerCarton: lot.suggestedPerCarton ?? "" });
+  const [entry, setForm] = useState<{ templateId: string; totalQty: string; qtyPerCarton: string | null }>({ templateId: "", totalQty: lot.remainingQty, qtyPerCarton: null });
+  // One carton with everything until another quantity is typed: it follows the total.
+  const form = { ...entry, qtyPerCarton: entry.qtyPerCarton ?? entry.totalQty };
   const [destination, setDestination] = useState<LabelDestination | null>(null);
   const cartons = Number(form.qtyPerCarton) > 0 && Number(form.totalQty) > 0 ? Math.ceil(Number(form.totalQty) / Number(form.qtyPerCarton)) : null;
   const save = useQcMutation(() => api.post<MadeLabels>("/qc/labels", { inspectionId: lot.id, ...form, destination, templateId: form.templateId || templates.data?.[0]?.id }));
@@ -222,7 +224,7 @@ export function GenerateDialog({ lot, onClose, onDone }: { lot: ReadyLot; onClos
           )}
         </Field>
         <Field label={`Total to label (${lot.uom})`} required error={field("totalQty")}>{(p) => <Input {...p} inputMode="decimal" value={form.totalQty} onChange={(e) => setForm((f) => ({ ...f, totalQty: e.target.value }))} />}</Field>
-        <Field label={`Qty per carton (${lot.uom})`} required error={field("qtyPerCarton")} hint={lot.suggestedPerCarton ? "From the Master Card (labels per roll × rolls per carton)" : undefined}>{(p) => <Input {...p} inputMode="decimal" value={form.qtyPerCarton} onChange={(e) => setForm((f) => ({ ...f, qtyPerCarton: e.target.value }))} autoFocus />}</Field>
+        <Field label={`Qty per carton (${lot.uom})`} required error={field("qtyPerCarton")} hint={lot.suggestedPerCarton ? `Master Card: ${formatQty(lot.suggestedPerCarton)} ${lot.uom} per carton` : undefined}>{(p) => <Input {...p} inputMode="decimal" value={form.qtyPerCarton} onChange={(e) => setForm((f) => ({ ...f, qtyPerCarton: e.target.value }))} autoFocus />}</Field>
         <DestinationChoice name="destination" value={destination} onChange={setDestination} order={lot.salesOrderRef ?? lot.pjoNo} error={field("destination")} />
         {cartons && (
           <p className="text-sm text-muted sm:col-span-2">

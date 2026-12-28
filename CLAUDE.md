@@ -188,6 +188,7 @@ its server tests run in four parts, each with its own MySQL, so they need nothin
   **Shipping label format (2026-12-28, user request):** the customer's own form on 100 × 100 mm, template `SHIP-100` (default): layout `FORM` (`options.layout`:
   title, one box, a "caption : value" line per field, QR bottom left; a field of size half prints small beside it). An empty entry keeps its caption.
   QC checked by = who checked the lot out of OQC (employee no., else name), blank for a skipped lot; the QR holds the label no.
+  Making labels: Qty per carton starts as the Total to label and follows it until typed (2026-12-28, user request); the Master Card packing is only a hint.
 - **One dashboard per module (2026-12-24, user request):** only MES calls it **Production Whiteboard** (`/`); Core (`/master-data`), Sales (`/sales`),
   WMS (`/wms`) and Configuration (`/system`) have a page **Dashboard**, first in their menu; Purchase gets one with its pages. All are listed in
   `DASHBOARDS` (`web/src/modules/dashboards/sources.tsx`: API path, permission, sections); `AreaDashboard` draws the pages, `components/dashboard.tsx`

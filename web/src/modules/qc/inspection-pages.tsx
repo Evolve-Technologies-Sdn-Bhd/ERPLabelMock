@@ -6,6 +6,7 @@ import { CheckCircle2, ClipboardCheck, Plus, RotateCcw, Trash2, XCircle } from "
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { DataTable, ErrorState, LoadingState, PageHeader, SearchInput, Tabs, type Column } from "@/components/common";
+import { useColumnFilters } from "@/components/list-filters";
 import { StatusBadge } from "@/components/status";
 import { Badge, Button, Card, Dialog, Field, Input, Select, Textarea } from "@/components/ui";
 import { api, qs } from "@/lib/api";
@@ -28,6 +29,7 @@ import {
   type InspectionDetail,
   type InspectionRow,
   type QcType,
+  isReleased,
 } from "./api";
 import { NcrDialog } from "./ncr-pages";
 
@@ -52,7 +54,8 @@ function InspectionList({ type }: { type: QcType }) {
   const page = Number(params.get("page") ?? 1);
   const q = params.get("q") ?? "";
   const view = (params.get("view") as "open" | "closed" | "all" | null) ?? "open";
-  const list = useInspections(type, { page, q, view });
+  const filters = useColumnFilters(type === "IQC" ? "inspectionsIQC" : "inspectionsOQC");
+  const list = useInspections(type, { page, q, view, ...filters.query });
   const counts = (list.data?.meta as { counts?: { inInspection: number; pendingDisposition: number } } | undefined)?.counts;
   const [checkingIn, setCheckingIn] = useState(false);
   const lot: Column<InspectionRow> =
@@ -137,6 +140,7 @@ function InspectionList({ type }: { type: QcType }) {
         pageCount={list.data?.meta.pageCount}
         total={list.data?.meta.total}
         onPage={(p) => set({ page: String(p) })}
+        filters={filters}
         onRowClick={(i) => navigate(`${PATH[type]}/${i.id}`)}
         toolbar={<SearchInput value={q} onChange={(v) => set({ q: v })} placeholder={type === "IQC" ? "No., part, lot, DO, supplier" : "No., Job Order, PJO"} />}
         empty={<p className="px-4 py-12 text-center text-sm text-muted">{q ? "No inspections match." : view === "open" ? "Nothing in inspection right now." : "No inspections yet."}</p>}
@@ -349,7 +353,7 @@ function InspectionDetailPage({ type }: { type: QcType }) {
                 Reinspect after rework
               </Button>
             )}
-            {type === "OQC" && (i.status === "PASSED" || i.status === "ACCEPTED") && can("qc.label.generate") && Number(i.releasedQty) > Number(i.labelledQty) && (
+            {type === "OQC" && isReleased(i.status) && can("qc.label.generate") && Number(i.releasedQty) > Number(i.labelledQty) && (
               <Link to={`/qc/shipping-label?lot=${i.id}`}>
                 <Button variant="primary">Shipping labels</Button>
               </Link>
@@ -403,14 +407,14 @@ function InspectionDetailPage({ type }: { type: QcType }) {
             )}
             <Info label="Quantity">
               {formatQty(i.qty)} {i.uom}
-              {i.sampleSize ? ` · sample ${i.sampleSize}` : " · 100 %"}
+              {i.status === "SKIPPED" ? " · not inspected" : i.sampleSize ? ` · sample ${i.sampleSize}` : " · 100 %"}
             </Info>
             {i.goodQty !== null && (
               <Info label="Good / reject">
                 {formatQty(i.goodQty)} / {formatQty(i.rejectQty)} {i.uom}
               </Info>
             )}
-            <Info label="Checked in">
+            <Info label={i.status === "SKIPPED" ? "Skipped" : "Checked in"}>
               {formatDateTime(i.checkedInAt)} · {i.checkedInBy}
             </Info>
             {i.checkedOutAt && (
@@ -424,8 +428,8 @@ function InspectionDetailPage({ type }: { type: QcType }) {
                 <p className="text-xs text-muted">{i.dispositionNote}</p>
               </Info>
             )}
-            {i.remarks && <Info label="Remarks">{i.remarks}</Info>}
-            {type === "OQC" && (i.status === "PASSED" || i.status === "ACCEPTED") && (
+            {i.remarks && <Info label={i.status === "SKIPPED" ? "Reason" : "Remarks"}>{i.remarks}</Info>}
+            {type === "OQC" && isReleased(i.status) && (
               <Info label="Labelled">
                 {formatQty(i.labelledQty)} of {formatQty(i.releasedQty)} {i.uom}
               </Info>
@@ -470,6 +474,8 @@ function ResultsCard({ i }: { i: InspectionDetail }) {
     <Card title="Checks and defects">
       {i.status === "IN_INSPECTION" ? (
         <p className="py-4 text-sm text-muted">In inspection. An inspector records the results at Check Out.</p>
+      ) : i.status === "SKIPPED" ? (
+        <p className="py-4 text-sm text-muted">OQC was skipped. Nothing was inspected.</p>
       ) : (
         <>
           {i.checks.length === 0 ? (

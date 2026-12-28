@@ -5,8 +5,9 @@ import { D, q } from "../../lib/qty";
 import { BOM_CODE, partCodeOf } from "../bom/art-no";
 import { cardRequirement, type CardSpec } from "../bom/product.service";
 import { dec } from "../masterdata/fields";
-import { plannedMachines } from "../shopfloor/machine-lock";
+import { cardMachines as onCard, plannedMachines } from "../shopfloor/machine-lock";
 import { appliedDates } from "./estimate.service";
+import { pjoMachines } from "./machine-assignment";
 import { roundUp } from "./material.service";
 
 /**
@@ -43,11 +44,9 @@ export async function productionSheet(db: Db, pjoId: string) {
 
   // Machine of a step: where it is, else where it is planned, else the card's default machines.
   const route = p.masterCardRevision?.routine?.steps ?? [];
-  const cardMachines = (seq: number, processId: string) => {
-    const step = route.find((s) => s.seq === seq && s.processId === processId) ?? route.find((s) => s.processId === processId);
-    const d = step && spec.processDetail?.find((x) => x.seq === step.seq);
-    return d?.defaultMachineIds ?? (d?.defaultMachineId ? [d.defaultMachineId] : []);
-  };
+  const cardMachines = (seq: number, processId: string) => onCard(p.masterCardRevision, seq, processId).machineIds;
+  const draft = p.workOrders.length ? [] : ((await pjoMachines(db, [pjoId])).get(pjoId) ?? []);
+  const assigned = (processId: string, seq: number) => draft.find((m) => m.seq === seq && m.processId === processId)?.assigned.map((m) => m.code) ?? [];
   const jobSteps = p.workOrders.flatMap((w) => w.processes);
   const planned = await plannedMachines(db, jobSteps.map((s) => s.id));
   const machineIds = [...jobSteps.flatMap((s) => s.assignedMachineId ?? []), ...[...jobSteps, ...route].flatMap((s) => cardMachines(s.seq, s.processId))];
@@ -90,7 +89,7 @@ export async function productionSheet(db: Db, pjoId: string) {
       quantity: q(p.orderQty),
       productionDate: p.estimatedStart ? dayKey(p.estimatedStart) : null,
       remarks: null,
-      steps: route.map((s) => ({ seq: s.seq, process: s.process.name, machines: codes(cardMachines(s.seq, s.processId)) })),
+      steps: route.map((s) => ({ seq: s.seq, process: s.process.name, machines: assigned(s.processId, s.seq).length ? assigned(s.processId, s.seq) : codes(cardMachines(s.seq, s.processId)) })),
       materials: await materialsFor(q(p.orderQty)),
     });
 

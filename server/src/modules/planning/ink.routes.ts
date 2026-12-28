@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { Deps } from "../../deps";
 import type { Prisma } from "../../generated/prisma/client";
 import { DAY_KEY, dateColumn, dateColumnKey, dayKey } from "../../lib/day";
+import { by, columnFilters } from "../../lib/column-filter";
 import { errors } from "../../lib/errors";
 import { body, idParam, ok, pageMeta, params, query } from "../../lib/http";
 import { nextNumber } from "../../lib/numbering";
@@ -80,12 +81,36 @@ export function inkRoutes(deps: Deps) {
     return b;
   };
 
+  /** Separate filters of the list (web: config/list-filters.ts). */
+  const columns = columnFilters<Prisma.InkBatchWhereInput>(db, {
+    no: by.text((c) => ({ batchNo: c })),
+    name: by.text((c) => ({ name: c })),
+    colour: by.text((c) => ({ colourRevision: { is: { standard: { code: c } } } })),
+    reading: by.choice(["PASS", "FAIL", "NONE"], async (v) => {
+      if (v === "NONE") return { colourRevisionId: { not: null }, readings: { none: {} } };
+      // The newest reading of a batch decides, as in the list.
+      const newest = await db.colourReading.groupBy({ by: ["inkBatchId"], where: { inkBatchId: { not: null } }, _max: { id: true } });
+      return { colourRevisionId: { not: null }, readings: { some: { id: { in: newest.flatMap((x) => x._max.id ?? []) }, pass: v === "PASS" } } };
+    }),
+    left: by.number((r) => ({ balanceQty: r })),
+    mixedQty: by.number((r) => ({ mixedQty: r })),
+    uom: by.text((c) => ({ uom: c })),
+    mixed: by.moment((r) => ({ mixedAt: r })),
+    mixedBy: by.person((ids) => ({ mixedById: ids })),
+    location: by.text((c) => ({ location: c })),
+    expiry: by.day((r) => ({ expiryDate: r })),
+    expired: by.yesNo((yes) => {
+      const today = dateColumn(dayKey(deps.now()));
+      return yes ? { expiryDate: { lt: today } } : { OR: [{ expiryDate: null }, { expiryDate: { gte: today } }] };
+    }),
+  });
   r.get("/batches", VIEW, async (req, res) => {
     const f = query(req, z.object({ page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(200).default(25), q: z.string().trim().max(60).optional(), left: z.enum(["1"]).optional() }));
-    const where: Prisma.InkBatchWhereInput = {
+    const base: Prisma.InkBatchWhereInput = {
       ...(f.left ? { balanceQty: { gt: 0 } } : {}),
       ...(f.q ? { OR: [{ batchNo: { contains: f.q } }, { name: { contains: f.q } }, { location: { contains: f.q } }, { colourRevision: { standard: { code: { contains: f.q } } } }, { components: { some: { lotRef: { contains: f.q } } } }] } : {}),
     };
+    const where: Prisma.InkBatchWhereInput = { AND: [base, ...(await columns(req))] };
     const [total, rows] = await Promise.all([db.inkBatch.count({ where }), db.inkBatch.findMany({ where, include, orderBy: [{ mixedAt: "desc" }, { batchNo: "desc" }], skip: (f.page - 1) * f.pageSize, take: f.pageSize })]);
     const names = await userNames(db, rows.map((b) => b.mixedById));
     res.json(ok(rows.map((b) => view(b, names)), pageMeta(f.page, f.pageSize, total)));

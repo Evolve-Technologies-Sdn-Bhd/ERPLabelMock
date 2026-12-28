@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import type { Deps } from "../../deps";
 import type { Prisma } from "../../generated/prisma/client";
+import { by, columnFilters } from "../../lib/column-filter";
 import { errors, type FieldIssue } from "../../lib/errors";
 import { body, changes, idParam, ok, pageMeta, params, query } from "../../lib/http";
 import type { Tx } from "../../lib/prisma";
@@ -121,13 +122,33 @@ export function printToolRoutes(deps: Deps) {
     if (issues.length) throw errors.validation(issues);
   };
 
+  /** Separate filters of the list (web: config/list-filters.ts). */
+  const columns = columnFilters<Prisma.PrintToolWhereInput>(db, {
+    code: by.text((c) => ({ code: c })),
+    description: by.text((c) => ({ description: c })),
+    partCode: by.text((_c, term) => ({ bom: { is: codeContains(term) } })),
+    artworkRev: by.number((r) => ({ artworkRevision: { is: { revisionNo: r } } }), true),
+    colour: by.text((c) => ({ OR: [{ colourName: c }, { colourRevision: { is: { standard: { code: c } } } }] })),
+    lines: by.number((r) => ({ lineCount: r }), true),
+    cellVolume: by.number((r) => ({ cellVolume: r })),
+    repeat: by.number((r) => ({ repeatMm: r })),
+    thickness: by.number((r) => ({ thicknessMm: r })),
+    location: by.text((c) => ({ location: c })),
+    impressions: by.number((r) => ({ usedImpressions: r }), true),
+    isChecked: by.yesNo((yes) => ({ verifiedAt: yes ? { not: null } : null })),
+    checked: by.moment((r) => ({ verifiedAt: r })),
+    checkedBy: by.person((ids) => ({ verifiedById: ids })),
+    // A retired tool shows Inactive, not its condition.
+    condition: by.choice(["GOOD", "WORN", "DAMAGED"], (condition) => ({ condition, status: "ACTIVE" })),
+  });
   r.get("/", VIEW, async (req, res) => {
     const f = query(req, z.object({ page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(200).default(25), q: z.string().trim().max(60).optional(), type: z.enum(TYPES).optional(), status: z.enum(["ACTIVE", "INACTIVE"]).optional() }));
-    const where: Prisma.PrintToolWhereInput = {
+    const base: Prisma.PrintToolWhereInput = {
       ...(f.type ? { toolType: f.type } : {}),
       ...(f.status ? { status: f.status } : {}),
       ...(f.q ? { OR: [{ code: { contains: f.q } }, { description: { contains: f.q } }, { colourName: { contains: f.q } }, { location: { contains: f.q } }, { bom: codeContains(f.q) }] } : {}),
     };
+    const where: Prisma.PrintToolWhereInput = { AND: [base, ...(await columns(req))] };
     const [total, rows] = await Promise.all([db.printTool.count({ where }), db.printTool.findMany({ where, include, orderBy: { code: "asc" }, skip: (f.page - 1) * f.pageSize, take: f.pageSize })]);
     const names = await userNames(db, rows.map((t) => t.verifiedById));
     res.json(ok(rows.map((t) => view(t, names)), pageMeta(f.page, f.pageSize, total)));

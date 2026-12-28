@@ -166,7 +166,7 @@ function StepRow({ step: p, uom, ops, sessions }: { step: WoProcess; uom: string
         <p className="font-semibold">
           {p.seq}. {p.process.name}
         </p>
-        <p className="text-muted">{worked ? `On ${worked}` : p.assignedMachine ? `On ${p.assignedMachine.code}` : ops.length ? `Planned on ${ops.map((o) => o.machineCode).join(" and ")}` : "Machine not decided yet"}</p>
+        <p className="text-muted">{worked ? `On ${worked}` : p.assignedMachine ? `Assigned to ${p.assignedMachine.code}` : ops.length ? `Planned on ${ops.map((o) => o.machineCode).join(" and ")}` : "Machine not decided yet"}</p>
       </div>
       <div className="min-w-0 space-y-1">
         <div className="flex flex-wrap items-center justify-between gap-2">

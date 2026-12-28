@@ -210,6 +210,58 @@ describe("Shipping Label page", () => {
   });
 });
 
+describe("Skip OQC", () => {
+  const skip = (api: Api, qty: number, extra: object = {}) => api.post("/qc/oqc/skip", { workOrderId: w.woId, qty, reason: "Customer asked for no OQC", ...extra });
+
+  it("releases the quantity for labels as skipped, never as passed, and names no inspector", async () => {
+    await skip(w.insp, 400, { reason: " " }).expect(422);
+    await skip(w.insp, 1001).expect(422);
+    const clientTxnId = txn();
+    const a = (await skip(w.insp, 400, { clientTxnId }).expect(201)).body.data;
+    expect((await skip(w.insp, 400, { clientTxnId }).expect(201)).body.data.id).toBe(a.id);
+    expect((await w.insp.get(`/qc/inspections/${a.id}`).expect(200)).body.data).toMatchObject({ status: "SKIPPED", result: null, checkedOutAt: null, remarks: "Customer asked for no OQC", releasedQty: "400", checks: [] });
+    // It counts as offered; the rest can still go through OQC. A skipped lot is never checked out.
+    expect((await w.insp.get("/qc/oqc-candidates").expect(200)).body.data[0]).toMatchObject({ offeredQty: "400", availableQty: "600" });
+    await w.insp.post("/qc/oqc", { workOrderId: w.woId, qty: 600 }).expect(201);
+    await w.insp.post(`/qc/inspections/${a.id}/check-out`, { results: [] }).expect(422);
+    await skip(w.insp, 1).expect(422);
+
+    const tpl = (await w.admin.post("/qc/label-templates", { code: "CTN", name: "Carton", widthMm: 100, heightMm: 75, fields: ["lotNo", "qty", "inspector"], barcode: "CODE128", barcodeField: "labelNo" }).expect(201)).body.data.id;
+    expect((await w.insp.get("/qc/labels/ready").expect(200)).body.data).toEqual([expect.objectContaining({ id: a.id, status: "SKIPPED", remainingQty: "400" })]);
+    await w.insp.post("/qc/labels", { inspectionId: a.id, templateId: tpl, totalQty: 401, qtyPerCarton: 200, destination: "STOCK" }).expect(422);
+    await w.insp.post("/qc/labels", { inspectionId: a.id, templateId: tpl, totalQty: 400, qtyPerCarton: 200, destination: "STOCK" }).expect(201);
+    const labels = (await w.insp.get("/qc/labels").expect(200)).body.data;
+    expect(labels).toHaveLength(2);
+    expect(labels[0].data).toMatchObject({ lotNo: a.inspNo, inspector: null });
+    const log = await t.db.auditLog.findMany({ where: { action: "OQC_SKIPPED" } });
+    expect(log).toHaveLength(1);
+    expect(log[0]!.remarks).toBe("Customer asked for no OQC");
+  });
+
+  it("is refused while a lot of the job failed, until its reinspection passes", async () => {
+    const good = { results: [{ index: 0, pass: true }, { index: 1, value: 50 }] };
+    const lot = (await w.insp.post("/qc/oqc", { workOrderId: w.woId, qty: 300 }).expect(201)).body.data.id;
+    await w.insp.post(`/qc/inspections/${lot}/check-out`, { results: [{ index: 0, pass: false }, { index: 1, value: 50 }] }).expect(200);
+    expect((await skip(w.sup, 100).expect(422)).body.code).toBe("OQC_SKIP_FAILED_LOT");
+    await w.sup.post(`/qc/inspections/${lot}/disposition`, { disposition: "REWORK", note: "Sort the rolls" }).expect(200);
+    await skip(w.sup, 100).expect(422);
+    const again = (await w.insp.post(`/qc/inspections/${lot}/reinspect`, {}).expect(201)).body.data.id;
+    await w.insp.post(`/qc/inspections/${again}/check-out`, good).expect(200);
+    await skip(w.sup, 100).expect(201);
+    // A rejected lot keeps the rest of the job in OQC.
+    const bad = (await w.insp.post("/qc/oqc", { workOrderId: w.woId, qty: 100 }).expect(201)).body.data.id;
+    await w.insp.post(`/qc/inspections/${bad}/check-out`, { results: [{ index: 0, pass: false }, { index: 1, value: 50 }] }).expect(200);
+    await w.sup.post(`/qc/inspections/${bad}/disposition`, { disposition: "REJECT", note: "Wrong colour" }).expect(200);
+    await skip(w.sup, 100).expect(422);
+  });
+
+  it("needs its own permission", async () => {
+    const role = await t.db.role.create({ data: { code: "OQC_ONLY", name: "Inspect only", permissions: { create: [{ permission: { connect: { key: "qc.oqc.inspect" } } }] } } });
+    await t.createUser("nolabel", [role.code]);
+    await skip(await t.login("nolabel"), 100).expect(403);
+  });
+});
+
 describe("accept number", () => {
   it("passes a lot with rejects up to the number frozen at Check In", async () => {
     const tpl = (await w.admin.get("/qc/inspection-templates?type=IQC").expect(200)).body.data[0];

@@ -195,7 +195,15 @@ function opColumns(): Column<ScheduleOp>[] {
 export function UnscheduledList({ run }: { run: ScheduleRun }) {
   return (
     <Card title={`Not planned (${run.summary.unscheduled.length})`}>
-      <Paged rows={run.summary.unscheduled}>{(shown) => (
+      <Paged
+        rows={run.summary.unscheduled}
+        filters={[
+          { key: "job", label: "Job Order", text: (u) => u.woNo },
+          { key: "process", label: "Process", text: (u) => u.process },
+          { key: "reason", label: "Reason", text: (u) => REASON_LABEL[u.reason] },
+          { key: "detail", label: "Detail", text: (u) => u.detail ?? "" },
+        ]}
+      >{(shown) => (
       <ul className="divide-y divide-line text-sm">
         {shown.map((u) => (
           <li key={u.woProcessId} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">

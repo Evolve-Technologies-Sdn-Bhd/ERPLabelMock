@@ -13,7 +13,7 @@ import { firstArticleState } from "../qc/process-inspection.service";
 import { startBlockers } from "../planning/start-gate";
 import { checkReasonCode, checkReasonId } from "../planning/reasons";
 import { closeRequested, cutQueueBlocker, markResumed, markStopped, openInterruptions, retarget } from "./cut-queue.service";
-import { lockedElsewhere, plannedMachines, stepCategoryId } from "./machine-lock";
+import { lockedElsewhere, onCard, plannedMachines, stepCardMachines } from "./machine-lock";
 import { BLOCKED_MACHINE, checkAddition, processQuantities, recomputeMachine, recomputeProcess, recomputeWorkOrder, setMachineStatus, WORKABLE_WO } from "./state";
 
 /**
@@ -713,7 +713,7 @@ export async function alternativeMachines(db: DbOrTx, woProcessId: string) {
   const step = await db.workOrderProcess.findUnique({ where: { id: woProcessId }, include: { workOrder: { select: { pjoId: true } } } });
   if (!step) throw errors.notFound("Job Order process");
   const planned = step.assignedMachineId ? [] : ((await plannedMachines(db, [step.id])).get(step.id) ?? []);
-  const categoryId = await stepCategoryId(db, step.workOrder.pjoId, step);
+  const card = await stepCardMachines(db, step.workOrder.pjoId, step);
   const machines = await db.machine.findMany({
     where: { isActive: true, category: { status: "ACTIVE", processes: { some: { processId: step.processId } } } },
     include: { category: { select: { code: true, name: true } } },
@@ -732,7 +732,7 @@ export async function alternativeMachines(db: DbOrTx, woProcessId: string) {
         category: m.category,
         status: m.status,
         available: !blocked,
-        note: [blocked ? `Under ${m.status.toLowerCase()}` : busy ? `Running ${busy.workOrder.woNo} now (can take over after it checks out)` : null, categoryId && m.categoryId !== categoryId ? "Not the Master Card's machine category" : null].filter(Boolean).join(". ") || null,
+        note: [blocked ? `Under ${m.status.toLowerCase()}` : busy ? `Running ${busy.workOrder.woNo} now (can take over after it checks out)` : null, onCard(card, m) ? null : card.machineIds.length ? "Not ticked on the Master Card" : "Not the Master Card's machine category"].filter(Boolean).join(". ") || null,
       };
     });
 }

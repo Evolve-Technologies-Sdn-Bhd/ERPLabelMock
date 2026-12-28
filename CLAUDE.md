@@ -24,7 +24,8 @@ npm --workspace server run db:seed:breakdown # DEV ONLY machine breaks down mid-
 npm --workspace server run bootstrap:admin -- --username … --name "…"
 ```
 
-Run typecheck, test and build before declaring work done.
+Run typecheck, test and build before declaring work done. GitHub Actions (`.github/workflows/ci.yml`) runs all three on every pull request and on main;
+its server tests run in four parts, each with its own MySQL, so they need nothing from this computer.
 
 ## Rules
 
@@ -142,6 +143,9 @@ Run typecheck, test and build before declaring work done.
   `qc.*.disposition` only; one reinspection after REWORK; OQC total ≤ last
   process good output). Inspections copy template checks at Check In; labels
   freeze printed values; reprints need `qc.label.reprint` + reason.
+- **Skip OQC (2026-12-28, user request):** `skipOqc()` (`POST /qc/oqc/skip`, `qc.oqc.skip`: QC Inspector and QC Supervisor) releases finished output for
+  shipping labels without an inspection: an OQC lot with status SKIPPED, no result (never counted as a pass), reason in `remarks`, no Inspector on its labels.
+  Refused while a lot of the job failed and is not put right. Button next to Check In to OQC (handheld, Finish order). Released = `LABEL_READY` / `isReleased()`.
 - **Printed documents (2026-11-24, `server/src/modules/documents`, `web/src/modules/documents`):**
   every printable record (PJO, Job Order traveller, MRS, Master Card, IQC / OQC
   report) prints through `PrintDocumentButton` with a **document template**
@@ -223,6 +227,11 @@ Run typecheck, test and build before declaring work done.
 - **List filters (2026-12-23, user request):** one separate labelled `Filter` (`components/table-tools.tsx`) per column of a list, all filtered by
   the server. The Master Card list (`LABEL_FILTERS`) has them in the order of its columns: artwork with revision, Part Code, Label Description, Customer,
   End User, UOM, Material Used, Status, Updated. The Production Job Order list too (`PJO_FILTERS`, 2026-12-24; they count in the numbers on its tabs).
+  **Every table, 2026-12-25 (user request):** all of them sit behind the Filter button, one per column. The Production Job Order list keeps its own (`PJO_FILTERS`).
+  Server-paged list: `columnFilters()` + `by.*` on the route (`server/src/lib/column-filter.ts`, query `c.<key>`, `.min/.max`, `.from/.to`; unknown key = 422),
+  the same keys in `LIST_FILTERS` (`web/src/config/list-filters.ts`), `useColumnFilters(listId)` on the page (kept in the URL).
+  A list the browser has whole: `DataTable` makes them from its cells; a cell that is its own component or an input needs `Column.text`. `<Paged>`: pass `filters`.
+  A new column = a new filter; figures calculated on read can't be filtered by the server. `server/tests/column-filters.test.ts`.
 - **Paging:** the user chooses the rows per page under any table (default
   10, one choice for every table, kept in the browser; `PAGE_SIZES` in
   `web/src/lib/api.ts`). `api.list` sends it with every `page=`, so never pass a
@@ -253,7 +262,8 @@ Run typecheck, test and build before declaring work done.
   (System), and Purchase, Sales, WMS shown as "Coming soon" only – don't build them. The sidebar lists the menu
   of the area on screen. `/` stays the Production Whiteboard, in the MES colour like every page with the MES menu. New menu module = add its id to an area.
 - **EPC (2026-12-24, user request):** Core › EPC (`/master-data/epc`, `planning/epc.service.ts`, table `epc_tags`): one label ID per unit the WMS received
-  (roll, tin, box), `<Material Code>-<6 digit running number per product>`, made by keying in the receipt (the demo WMS does not make them). Scanned at issue, additional
+  (roll, tin, box), `<Material Code>-<6 digit running number per product>`, made by itself when the demo WMS receives material (2026-12-28, user request: one EPC per material received, whole
+  quantity, `receiveForDemo()`; demo only, the real count follows the rolls that came) or keyed in with New EPC. Scanned at issue, additional
   issue, return, reject and scrap through `epcForMovement()` inside `recordMovement()`: it gives the line, quantity and lot (IQC rules stay; an MRS the demo WMS handles moves that lot in `moveStock()`), an issue takes from the
   unit, a return gives it back, one with nothing left is refused. Optional: a movement without an EPC still works; an EPC scanned into the lot field counts.
   It follows single units only: never add units up to a stock figure. Label type EPC in Label Templates. `server/tests/epc.test.ts`.
@@ -324,20 +334,27 @@ Run typecheck, test and build before declaring work done.
   moving; none or passed = the machine is not used. A started step stays tied
   to its machine until Change Machine, so the delivery forecast (`stay`) waits.
 - **Machine choice (2026-12-08, user request):** a Master Card step names a
-  machine *category* only (blank = any machine that can do the process), never a
-  machine. Auto schedule picks the machine in that category that finishes the
+  machine *category* (blank = any machine that can do the process) and may tick
+  machines of it. Auto schedule picks, of the ticked ones (none = the category), the machine that finishes the
   step earliest (`machinesFor()` in `schedule.rules.ts`); a step already started
   or moved by a person keeps its machine. Auto schedule takes
-  setup time and speed only from Master Data › Machine. The card also states a default machine, setup time,
-  and speed (2026-12-22, user request): shown on the card, not used by auto schedule.
+  setup time and speed only from Master Data › Machine. The card also states setup time
+  and speed (2026-12-22, user request): shown on the card, not used by auto schedule; its default machines are (2026-12-28).
   The draft form also edits what New Master Card enters elsewhere (`part-details.tsx`, 2026-12-23): UOM, category, group, pcs per roll and rolls per
   pack are saved in Part Master, BOM qty on the Part Code (new Component Code revision, the draft takes it), all with Save draft.
   Default machines are several per process since 2026-12-23 (`defaultMachineIds`, checkboxes of the category's machine codes; one `defaultMachineId`
   on older cards, read with `defaultMachines()`). The Die Cut Code is typed (`spec.dieRef`, not checked; Feed Length and UPS are entered);
   older cards keep `dieCutId` until another code is typed. One die on two Job Orders is known by its code (`dieKey()`).
+- **Machine from the draft on (2026-12-28, user request):** a draft Production Job Order has a machine per process as soon as Sales sends it (`pjo_machines`,
+  `planning/machine-assignment.ts`): the estimate gives it and works it out again with every estimate, or the planner chooses it (`PUT …/:id/machines`) and it stays.
+  Machines ticked on the Master Card are the available ones (`cardMachines()` / `onCard()` in `machine-lock.ts`, one rule for schedule, order, cut queue and floor); nothing ticked = the category.
+  **Release confirms the machine** (`confirmMachines()` → `assignedMachineId`): no plan moves the step (`locked`), also when its machine is down – then it waits, and the
+  delivery check and the machine-down notification ask for a machine change. Only a machine change or a cut queue on another machine moves it. A step without a
+  machine at release is left to the schedule, like samples and older split orders. The list has Available machines and Assigned machine, each with its filter.
+  `server/tests/machine-assignment.test.ts`.
 - **A Job Order step belongs to a machine (2026-12-09, user request):**
-  `machine-lock.ts` is the one rule: started / moved → that machine; in the
-  applied plan → the planned machine; else the Master Card's category. Any other
+  `machine-lock.ts` is the one rule: started / confirmed at release / moved → that machine; in the
+  applied plan → the planned machine; else the machines ticked on the Master Card, or its category. Any other
   machine needs a machine change: everybody on the floor may request
   (`shopfloor.machine.change`), an approver decides; an approver's own change
   applies at once. Split production lifts the lock. Scanning a job on another
@@ -537,5 +554,8 @@ Run typecheck, test and build before declaring work done.
   Colours are tokens from `web/src/index.css` (no raw palette classes or hex).
   Use `PageHeader`, `DataTable`, `Dialog`, `Field` from `web/src/components`.
   Flex/grid children holding tables or long text need `min-w-0`.
+- **Error pages (2026-12-23, user request):** `web/src/pages/error-page.tsx`, one look (`StatusPage`) for a page that
+  failed, no access and not found. `errorElement` in the router keeps the shell (desktop, handheld, journey step) around a
+  failed page; `FullErrorPage` catches the rest. A new router or shell needs its own `errorElement`.
 - **Tests:** backend suites use `tests/db-helpers.ts` (`setupDb`, `createUser`,
   `login`, controllable clock). Add a test with every business rule.

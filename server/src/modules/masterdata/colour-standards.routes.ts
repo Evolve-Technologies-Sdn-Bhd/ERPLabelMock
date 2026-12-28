@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import type { ColourStandard, ColourStandardRevision, Prisma } from "../../generated/prisma/client";
 import type { Deps } from "../../deps";
+import { by, columnFilters, type NumberRange } from "../../lib/column-filter";
 import { errors } from "../../lib/errors";
 import { body, changes, idParam, ok, pageMeta, params, query } from "../../lib/http";
 import type { Tx } from "../../lib/prisma";
@@ -140,12 +141,31 @@ export function colourStandardRoutes(deps: Deps) {
   const VIEW = requirePermission("qc.colour.view");
   const MANAGE = requirePermission("qc.colour.manage");
 
+  /** Standards whose current revision has a figure in the range (older revisions don't count). */
+  const current = async (figure: (r: ColourStandardRevision) => { toString(): string } | null, range: NumberRange): Promise<Prisma.ColourStandardWhereInput> => {
+    const rows = await db.colourStandard.findMany({ select: { id: true, revisions: { orderBy: { revisionNo: "desc" }, take: 1 } } });
+    const inRange = (v: { toString(): string } | null) => v !== null && Number(v) >= (range.gte ?? -Infinity) && Number(v) <= (range.lte ?? Infinity);
+    return { id: { in: rows.filter((s) => s.revisions[0] && inRange(figure(s.revisions[0]))).map((s) => s.id) } };
+  };
+  /** Separate filters of the list (web: config/list-filters.ts). */
+  const columns = columnFilters<Prisma.ColourStandardWhereInput>(db, {
+    code: by.text((c) => ({ code: c })),
+    name: by.text((c) => ({ name: c })),
+    l: by.number((r) => current((x) => x.labL, r)),
+    a: by.number((r) => current((x) => x.labA, r)),
+    b: by.number((r) => current((x) => x.labB, r)),
+    tolerance: by.number((r) => current((x) => x.tolerance, r)),
+    customer: by.text((c) => ({ customerName: c })),
+    reference: by.text((c) => ({ reference: c })),
+    rev: by.number((r) => ({ currentRevNo: r }), true),
+  });
   r.get("/", VIEW, async (req, res) => {
     const f = query(req, listSchema);
-    const where: Prisma.ColourStandardWhereInput = {
+    const base: Prisma.ColourStandardWhereInput = {
       ...(f.status ? { status: f.status } : {}),
       ...(f.q ? { OR: [{ code: { contains: f.q } }, { name: { contains: f.q } }, { reference: { contains: f.q } }, { customerName: { contains: f.q } }] } : {}),
     };
+    const where: Prisma.ColourStandardWhereInput = { AND: [base, ...(await columns(req))] };
     const [total, rows] = await Promise.all([
       db.colourStandard.count({ where }),
       db.colourStandard.findMany({ where, orderBy: { code: "asc" }, skip: (f.page - 1) * f.pageSize, take: f.pageSize, include: { revisions: { orderBy: { revisionNo: "desc" }, take: 1 } } }),

@@ -453,7 +453,7 @@ export function MachineChangeFlow({ flow }: { flow: SystemFlow }) {
                           {x.seq}. {x.process.name}
                         </span>
                         <span className="block text-xs text-muted">
-                          {x.assignedMachine ? `On ${x.assignedMachine.code}` : x.plannedMachine ? `Planned on ${x.plannedMachine.code}` : "No machine yet"} · outstanding {formatQty(x.quantities.outstanding)}
+                          {x.assignedMachine ? `${x.startedAt ? "On" : "Assigned to"} ${x.assignedMachine.code}` : x.plannedMachine ? `Planned on ${x.plannedMachine.code}` : "No machine yet"} · outstanding {formatQty(x.quantities.outstanding)}
                           {x.pendingMachineChange ? " · change waiting for approval" : ""}
                         </span>
                       </span>

@@ -11,6 +11,7 @@ import { ApiError, getPageSize, onPageSize, PAGE_SIZES, setPageSize } from "@/li
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/stores/auth";
 import { EmbeddedPage } from "./embed";
+import { FilterButton, FilterFields, FilterPanel, useLocalFilters, type ColumnFilters, type LocalColumn } from "./list-filters";
 import { PopItem, PopLabel, PopMenu } from "./pop-menu";
 import { compareText, domText, downloadCsv, nodeText, readPrefs, savePrefs, splitToolbar, type GridPrefs } from "./table-tools";
 import { Button, Dialog, Input, Select, Spinner } from "./ui";
@@ -209,6 +210,8 @@ export interface Column<T> {
   key: string;
   header: string;
   cell: (row: T) => ReactNode;
+  /** What the cell says, when it can't be read from `cell` (own component, input): used to sort, group and filter. */
+  text?: (row: T) => string;
   /** Server sort field; omit for unsortable columns. */
   sortKey?: string;
   className?: string;
@@ -342,20 +345,34 @@ function usePaged<T>(rows: T[] | undefined) {
   return { rows: rows?.slice((page - 1) * size, page * size), page, pageCount, total, setPage };
 }
 
-/** Paging for a hand-written table inside a card; no pager when the rows fit the smallest page. */
-export function Paged<T>({ rows, children }: { rows: T[]; children: (rows: T[]) => ReactNode }) {
-  const p = usePaged(rows);
+/** Paging for a hand-written table inside a card; no pager when the rows fit the smallest page. `filters`: its columns, each with its own filter. */
+export function Paged<T>({ rows, filters: columns = [], children }: { rows: T[]; filters?: LocalColumn<T>[]; children: (rows: T[]) => ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const { rows: found, filters } = useLocalFilters(rows, columns, open);
+  const p = usePaged(found);
   return (
     <>
-      {children(p.rows ?? [])}
+      {columns.length > 0 && rows.length > 1 && (
+        <div className="mb-3 print:hidden" onChange={() => p.setPage(1)}>
+          <div className="flex justify-end">
+            <FilterButton open={open} active={filters.active} onClick={() => setOpen((o) => !o)} />
+          </div>
+          {open && <FilterPanel className="mt-2"><FilterFields filters={filters} /></FilterPanel>}
+        </div>
+      )}
+      {filters.active > 0 && !p.total ? <NoMatch onClear={filters.clear} /> : children(p.rows ?? [])}
       {p.total > PAGE_SIZES[0]! && <Pager page={p.page} pageCount={p.pageCount} total={p.total} onPage={p.setPage} className="mt-2 border-t border-line" />}
     </>
   );
 }
 
+/** The column filters leave nothing. */
+const NoMatch = ({ onClear }: { onClear: () => void }) => <EmptyState title="Nothing matches the filters" action={<Button onClick={onClear}>Clear column filters</Button>} />;
+
 /**
  * Every list. Pass page / pageCount / onPage for a list paged by the server; without them the rows are paged here.
- * Lists with a toolbar (or `tools`) get the grid tools: filters behind one button, columns to show, download,
+ * Every column has its own filter: a list paged here makes them from what the columns show; one paged by the server
+ * passes `filters` (useColumnFilters). Grid tools (`tools={false}` leaves them out): filters behind one button, columns to show, download,
  * full screen, row numbers with a tick, and a menu per column (sort, group, pin, hide). Columns shown and pinned
  * are kept in the browser. On a server-paged list the tools work on the rows of the page.
  */
@@ -375,7 +392,8 @@ export function DataTable<T>({
   onRowClick,
   empty,
   toolbar,
-  tools = !!toolbar,
+  filters: serverFilters,
+  tools = true,
   selectable = true,
 }: {
   columns: Column<T>[];
@@ -393,6 +411,8 @@ export function DataTable<T>({
   onRowClick?: (row: T) => void;
   empty?: ReactNode;
   toolbar?: ReactNode;
+  /** Column filters of a list paged by the server. */
+  filters?: ColumnFilters;
   tools?: boolean;
   /** False when the table has its own tick boxes. */
   selectable?: boolean;
@@ -421,10 +441,19 @@ export function DataTable<T>({
   const groupCol = tools ? columns.find((c) => c.key === groupKey) : undefined;
   const sortCol = tools ? columns.find((c) => c.key === localSort?.key) : undefined;
 
-  const textOf = (c: Column<T>, row: T) => nodeText(c.cell(row)).replace(/\s+/g, " ").trim();
+  const textOf = (c: Column<T>, row: T) => (c.text ? c.text(row) : nodeText(c.cell(row))).replace(/\s+/g, " ").trim();
+  const bar = splitToolbar(toolbar);
+  // Not twice: a column whose filter the toolbar already has.
+  const inBar = bar.names.map((n) => n.toLowerCase());
+  const filterable = tools && !onPage ? named.filter((c) => !inBar.includes(c.header.toLowerCase())) : [];
+  const localFilters = useLocalFilters(allRows, filterable.map((c) => ({ key: c.key, label: c.header, text: (r: T) => textOf(c, r) })), filtersOpen);
+  const found = localFilters.rows;
+  const filters = serverFilters ?? localFilters.filters;
+  const canFilter = bar.filters.length > 0 || (onPage ? !!serverFilters?.defs.length : filterable.length > 0 && ((allRows?.length ?? 0) > 1 || filters.active > 0));
+  const activeCount = bar.active + filters.active;
   const arrange = () => {
-    if (!allRows || (!groupCol && !sortCol)) return allRows;
-    const keyed = allRows.map((row) => ({ row, g: groupCol ? textOf(groupCol, row) : "", s: sortCol ? textOf(sortCol, row) : "" }));
+    if (!found || (!groupCol && !sortCol)) return found;
+    const keyed = found.map((row) => ({ row, g: groupCol ? textOf(groupCol, row) : "", s: sortCol ? textOf(sortCol, row) : "" }));
     keyed.sort((a, b) => (groupCol ? compareText(a.g, b.g, 1) : 0) || (sortCol ? compareText(a.s, b.s, localSort!.dir) : 0));
     return keyed.map((k) => k.row);
   };
@@ -476,7 +505,6 @@ export function DataTable<T>({
     downloadCsv(`${title} ${new Date().toLocaleDateString("en-CA")}`.replace(/[\\/:*?"<>|]/g, "-"), [out.map((c) => c.header), ...lines]);
   };
 
-  const bar = splitToolbar(toolbar);
   const count = onPage ? total : local.total;
   const span = cols.length + (tools ? 1 : 0);
   const toolBtn = "btn btn-ghost btn-sm gap-1.5 px-2.5 font-medium text-muted hover:text-base-content";
@@ -491,12 +519,7 @@ export function DataTable<T>({
             {bar.main}
             {count !== undefined && !loading && <span className="text-[0.8125rem] text-muted tabular-nums max-sm:hidden">{count.toLocaleString()} {count === 1 ? "record" : "records"}</span>}
             <div className="ml-auto flex flex-wrap items-center gap-0.5">
-              {bar.filters.length > 0 && (
-                <button type="button" className={cn(toolBtn, (filtersOpen || bar.active > 0) && "bg-neutral-soft text-base-content")} aria-expanded={filtersOpen} onClick={() => setFiltersOpen((o) => !o)}>
-                  <ListFilter className="size-4" /> Filter
-                  {bar.active > 0 && <span className="grid size-5 place-items-center rounded-full bg-action text-[0.6875rem] text-on-fill tabular-nums">{bar.active}</span>}
-                </button>
-              )}
+              {canFilter && <FilterButton open={filtersOpen} active={activeCount} onClick={() => setFiltersOpen((o) => !o)} />}
               <button type="button" className={cn(toolBtn, "max-sm:hidden")} aria-haspopup="dialog" onClick={(e) => setMenu({ anchor: e.currentTarget, col: null })}>
                 <Columns3 className="size-4" /> Columns
               </button>
@@ -509,7 +532,12 @@ export function DataTable<T>({
               {bar.actions.length > 0 && <div className="ml-1.5 flex flex-wrap items-center gap-2">{bar.actions}</div>}
             </div>
           </div>
-          {filtersOpen && bar.filters.length > 0 && <div className="mx-3 mb-3 flex flex-col gap-2 rounded-lg bg-base-200 p-3 sm:flex-row sm:flex-wrap sm:items-center">{bar.filters}</div>}
+          {filtersOpen && canFilter && (
+            <FilterPanel className="mx-3 mb-3">
+              {bar.filters}
+              <FilterFields filters={filters} />
+            </FilterPanel>
+          )}
           {ticked.length > 0 && (
             <div className="flex flex-wrap items-center gap-1 border-t border-line bg-primary-soft px-3 py-1.5 text-[0.8125rem] max-sm:hidden">
               <span className="mr-2 font-medium tabular-nums">{ticked.length.toLocaleString()} selected</span>
@@ -605,7 +633,7 @@ export function DataTable<T>({
         </table>
         {loading && <LoadingState />}
         {!loading && error ? <ErrorState error={error} onRetry={onRetry} /> : null}
-        {!loading && !error && rows?.length === 0 && (empty ?? <EmptyState title="No records found" description="Try a different search or filter." />)}
+        {!loading && !error && rows?.length === 0 && (filters.active > 0 ? <NoMatch onClear={filters.clear} /> : empty ?? <EmptyState title="No records found" description="Try a different search or filter." />)}
       </div>
       {onPage
         ? page !== undefined && pageCount !== undefined && <Pager page={page} pageCount={pageCount} total={total} onPage={onPage} className="edge-t" />
@@ -632,7 +660,7 @@ export function DataTable<T>({
           sorted={sortDir(menu.col)}
           grouped={groupKey === menu.col.key}
           pinned={prefs.pinned === menu.col.key}
-          canFilter={bar.filters.length > 0}
+          canFilter={canFilter}
           canHide={named.filter((x) => !prefs.hidden.includes(x.key)).length > 1}
           pageOnly={!!onPage && (pageCount ?? 1) > 1}
           onSort={(d) => sortBy(menu.col!, d)}

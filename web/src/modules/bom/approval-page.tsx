@@ -4,6 +4,7 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router";
 import { DataTable, PageHeader, SearchInput, type Column } from "@/components/common";
+import { useColumnFilters } from "@/components/list-filters";
 import { ColourField, FormDialog, LookupField, useUrlFilters, type Picked } from "@/components/forms";
 import { Badge, Button, Card, Checkbox, Dialog, Field, Input, Select, Textarea, type Tone } from "@/components/ui";
 import { api, qs } from "@/lib/api";
@@ -47,7 +48,8 @@ export function CustomerApprovalPage() {
   const { can } = useAuth();
   const manage = can("bom.approval.manage");
   const { get, set, page } = useUrlFilters();
-  const p = { page, q: get("q"), status: get("status"), kind: get("kind") };
+  const filters = useColumnFilters("approvals");
+  const p = { page, q: get("q"), status: get("status"), kind: get("kind"), ...filters.query };
   const list = useQuery({ queryKey: ["approvals", p], queryFn: () => api.list<Approval>(`/approvals${qs(p)}`), placeholderData: (prev) => prev });
   const [sending, setSending] = useState(false);
   const [open, setOpen] = useState<Approval | null>(null);
@@ -102,6 +104,7 @@ export function CustomerApprovalPage() {
         pageCount={list.data?.meta.pageCount}
         total={list.data?.meta.total}
         onPage={(n) => set({ page: String(n) })}
+        filters={filters}
         onRowClick={setOpen}
         toolbar={
           <>

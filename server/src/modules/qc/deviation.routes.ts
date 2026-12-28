@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import type { Deps } from "../../deps";
 import { dateColumn, dateColumnKey, dayKey } from "../../lib/day";
+import { by, columnFilters } from "../../lib/column-filter";
 import { errors } from "../../lib/errors";
 import { body, idParam, ok, pageMeta, params, query } from "../../lib/http";
 import { nextNumber } from "../../lib/numbering";
@@ -67,15 +68,33 @@ export function deviationRoutes(deps: Deps) {
     }));
   };
 
+  /** Separate filters of the list (web: config/list-filters.ts). */
+  const columns = columnFilters<Prisma.QualityDeviationWhereInput>(db, {
+    no: by.text((c) => ({ devNo: c })),
+    description: by.text((c) => ({ description: c })),
+    job: by.text(async (c) => ({ workOrderId: { in: (await db.workOrder.findMany({ where: { woNo: c }, select: { id: true } })).map((x) => x.id) } })),
+    inspection: by.text(async (c) => ({ inspectionId: { in: (await db.qcInspection.findMany({ where: { inspNo: c }, select: { id: true } })).map((x) => x.id) } })),
+    ncr: by.text(async (c) => ({ ncrId: { in: (await db.ncr.findMany({ where: { ncrNo: c }, select: { id: true } })).map((x) => x.id) } })),
+    customerRef: by.text((c) => ({ customerRef: c })),
+    limit: by.number((r) => ({ qtyLimit: r })),
+    validUntil: by.day((r) => ({ validUntil: r })),
+    asked: by.moment((r) => ({ requestedAt: r })),
+    askedBy: by.person((ids) => ({ requestedById: ids })),
+    expired: by.yesNo((yes) => {
+      const today = dateColumn(dayKey(deps.now()));
+      return yes ? { validUntil: { lt: today } } : { OR: [{ validUntil: null }, { validUntil: { gte: today } }] };
+    }),
+  });
   r.get("/", VIEW, async (req, res) => {
     const f = query(req, z.object({ page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(200).default(25), q: z.string().trim().max(60).optional(), status: z.enum(["REQUESTED", "APPROVED", "REJECTED"]).optional(), workOrderId: z.uuid().optional(), usable: z.enum(["1"]).optional() }));
     const today = dateColumn(dayKey(deps.now()));
-    const where: Prisma.QualityDeviationWhereInput = {
+    const base: Prisma.QualityDeviationWhereInput = {
       ...(f.status ? { status: f.status } : {}),
       ...(f.usable ? { status: "APPROVED", OR: [{ validUntil: null }, { validUntil: { gte: today } }] } : {}),
       ...(f.workOrderId ? (f.usable ? { AND: [{ OR: [{ workOrderId: f.workOrderId }, { workOrderId: null }] }] } : { workOrderId: f.workOrderId }) : {}),
       ...(f.q ? { AND: [{ OR: [{ devNo: { contains: f.q } }, { description: { contains: f.q } }, { customerRef: { contains: f.q } }] }] } : {}),
     };
+    const where: Prisma.QualityDeviationWhereInput = { AND: [base, ...(await columns(req))] };
     const [rows, total] = await Promise.all([db.qualityDeviation.findMany({ where, orderBy: { requestedAt: "desc" }, skip: (f.page - 1) * f.pageSize, take: f.pageSize }), db.qualityDeviation.count({ where })]);
     res.json(ok(await view(rows, requireUser(req).id), pageMeta(f.page, f.pageSize, total)));
   });

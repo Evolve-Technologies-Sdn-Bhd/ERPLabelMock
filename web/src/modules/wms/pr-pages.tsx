@@ -9,6 +9,8 @@ import { api } from "@/lib/api";
 import { formatDate, formatDateTime, formatQty } from "@/lib/utils";
 import { useAuth } from "@/stores/auth";
 import { DemoNote, Info, TransferLogCard } from "@/modules/sales/parts";
+import { EpcLabels, LotEpcs } from "@/modules/planning/epc-labels";
+import type { Epc } from "@/modules/planning/epc-scan";
 import { usePurchaseRequest, usePurchaseRequests, WMS_REFRESH, type PrRow, type PurchaseRequest } from "./api";
 
 const LIST = "/wms/purchase-request";
@@ -70,6 +72,7 @@ export function PurchaseRequestDetailPage() {
   const pr = usePurchaseRequest(id);
   const [dialog, setDialog] = useState<"receive" | "cancel" | null>(null);
   const [reason, setReason] = useState("");
+  const [labels, setLabels] = useState<Epc[] | null>(null);
   if (pr.isPending) return <LoadingState />;
   if (pr.error) return <ErrorState error={pr.error} onRetry={() => void pr.refetch()} />;
   const x = pr.data;
@@ -89,7 +92,7 @@ export function PurchaseRequestDetailPage() {
           )
         }
       />
-      <DemoNote>{open ? "This window stands in for the Purchase module. Receive the material when the supplier delivers." : "This window stands in for the Purchase module."}</DemoNote>
+      <DemoNote>{open ? "This window stands in for the Purchase module. Receive the material when the supplier delivers: each material gets one EPC label." : "This window stands in for the Purchase module."}</DemoNote>
       <Card title="Purchase request" className="mb-4">
         <dl className="grid gap-x-4 gap-y-1.5 text-sm sm:grid-cols-[10rem_1fr]">
           <Info label="Status"><StatusBadge kind="purchaseRequest" value={x.status} /></Info>
@@ -111,6 +114,7 @@ export function PurchaseRequestDetailPage() {
                     <th className="px-2 py-2 text-right">Asked for</th>
                     <th className="px-2 py-2 text-right">Received</th>
                     <th className="px-2 py-2">Lots</th>
+                    <th className="px-2 py-2">EPC</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
@@ -128,6 +132,12 @@ export function PurchaseRequestDetailPage() {
                           {l.lots.map((s) => <li key={s.lotRef} className="flex flex-wrap items-center gap-2">{s.lotRef} <StatusBadge kind="stockLot" value={s.status} /></li>)}
                         </ul>
                       </td>
+                      <td className="px-2 py-2">
+                        {l.lots.length === 0 && "—"}
+                        <ul className="space-y-1">
+                          {l.lots.map((s) => <li key={s.lotRef}><LotEpcs epcs={s.epcs} materialCode={l.materialCode} lotRef={s.lotRef} /></li>)}
+                        </ul>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -137,7 +147,8 @@ export function PurchaseRequestDetailPage() {
         </Paged>
       </Card>
       <TransferLogCard log={x.log} selfId={x.id} />
-      {dialog === "receive" && <ReceiveDialog pr={x} onClose={() => setDialog(null)} />}
+      {dialog === "receive" && <ReceiveDialog pr={x} onReceived={setLabels} onClose={() => setDialog(null)} />}
+      {labels && <EpcLabels units={labels} onClose={() => setLabels(null)} />}
       {dialog === "cancel" && (
         <FormDialog title={`Cancel ${x.prNo}?`} description="The material request is short again. What was already received stays in stock." confirmLabel="Cancel purchase request" tone="danger" onSave={() => api.post(`/wms/purchase-requests/${id}/cancel`, { reason })} done={`${x.prNo} cancelled.`} refresh={WMS_REFRESH} onClose={() => setDialog(null)}>
           {(field) => <Field label="Reason" required className="sm:col-span-2" error={field("reason")}>{(p) => <Input {...p} value={reason} onChange={(e) => setReason(e.target.value)} />}</Field>}
@@ -148,7 +159,7 @@ export function PurchaseRequestDetailPage() {
 }
 
 /** What the supplier delivered: one lot per line, an empty quantity = not delivered yet. */
-function ReceiveDialog({ pr, onClose }: { pr: PurchaseRequest; onClose: () => void }) {
+function ReceiveDialog({ pr, onReceived, onClose }: { pr: PurchaseRequest; onReceived: (units: Epc[]) => void; onClose: () => void }) {
   const open = pr.lines.filter((l) => Number(l.remaining) > 0);
   // The lot no. is on the supplier's label; for a demo one is filled in that isn't used yet.
   const [form, setForm] = useState(() => Object.fromEntries(open.map((l) => [l.id, { qty: l.remaining, lotRef: `${pr.prNo}-${l.lineNo}${l.lots.length ? `-${l.lots.length + 1}` : ""}` }])));
@@ -157,12 +168,13 @@ function ReceiveDialog({ pr, onClose }: { pr: PurchaseRequest; onClose: () => vo
   return (
     <FormDialog
       title={`Receive ${pr.prNo}`}
-      description="Leave a quantity empty when that material has not come yet."
+      description="Leave a quantity empty when that material has not come yet. Each material received gets one EPC, and its label opens to print."
       confirmLabel="Receive"
       disabled={!lines.length}
-      onSave={() => api.post<{ status: string; atIqc: string[] }>(`/wms/purchase-requests/${pr.id}/receive`, { lines: lines.map((l) => ({ lineId: l.id, ...form[l.id]! })) })}
+      onSave={() => api.post<{ status: string; atIqc: string[]; epcs: Epc[] }>(`/wms/purchase-requests/${pr.id}/receive`, { lines: lines.map((l) => ({ lineId: l.id, ...form[l.id]! })) })}
       done={(r) => (r.atIqc.length ? `Received. ${r.atIqc.join(", ")} waits for IQC.` : "Received and booked.")}
       refresh={WMS_REFRESH}
+      onDone={(r) => onReceived(r.epcs)}
       onClose={onClose}
     >
       {(field) =>

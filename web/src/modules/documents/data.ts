@@ -306,7 +306,7 @@ async function loadDocument(type: Exclude<DocType, "PJO">, id: string): Promise<
                   ["Customer ref.", t(i.workOrder?.customerRef)],
                 ] as [string, string][])),
             ["Lot quantity", n(i.qty, i.uom)],
-            ["Sample size", n(i.sampleSize, i.uom)],
+            ["Sample size", i.status === "SKIPPED" ? "Not inspected" : n(i.sampleSize, i.uom)],
             ["Good / reject", `${n(i.goodQty)} / ${n(i.rejectQty)} ${i.uom}`],
             ["Template", i.template ? `${i.template.code} – ${i.template.name}` : "—"],
             ["Checked in", `${formatDateTime(i.checkedInAt)}${i.checkedInBy ? ` · ${i.checkedInBy}` : ""}`],
@@ -324,7 +324,7 @@ async function loadDocument(type: Exclude<DocType, "PJO">, id: string): Promise<
           },
           defects: { kind: "table", rows: i.defects.map((d) => ({ code: d.code, name: d.name, category: DEFECT_CATEGORY_LABEL[d.category], severity: humanize(d.severity), qty: n(d.qty), remark: t(d.remark) })) },
           disposition: fields([
-            ["Disposition", i.disposition ? DISPOSITION_LABEL[i.disposition] : i.status === "PENDING_DISPOSITION" ? "Pending" : "Not required"],
+            ["Disposition", i.disposition ? DISPOSITION_LABEL[i.disposition] : i.status === "PENDING_DISPOSITION" ? "Pending" : i.status === "SKIPPED" ? "OQC skipped, not inspected" : "Not required"],
             ["Reason", t(i.dispositionNote)],
             ["Decided", i.dispositionAt ? `${formatDateTime(i.dispositionAt)}${i.dispositionBy ? ` · ${i.dispositionBy}` : ""}` : "—"],
           ]),

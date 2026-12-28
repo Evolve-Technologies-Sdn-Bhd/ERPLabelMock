@@ -34,6 +34,8 @@ export interface ReceiveInput {
   supplierName: string | null;
   wmsReceiptRef: string | null;
   remarks: string | null;
+  /** Unit it was received in, when that is not the unit of the product. */
+  uom?: string;
 }
 
 /** One EPC per received unit, numbered on from the last one of the material. */
@@ -41,14 +43,15 @@ export async function receiveUnits(tx: Tx, a: Actor, input: ReceiveInput, now: D
   // The material row serialises the running number.
   await tx.$queryRaw`SELECT id FROM materials WHERE id = ${input.materialId} FOR UPDATE`;
   const m = await tx.material.findUnique({ where: { id: input.materialId } });
-  if (!m || m.status !== "ACTIVE") throw errors.validation([{ path: "materialId", message: "Choose an active product" }]);
+  if (!m) throw errors.validation([{ path: "materialId", message: "Choose an active product" }]);
+  const uom = input.uom ?? m.uom;
   const first = await nextSerial(tx, m.id);
   const numbers = Array.from({ length: input.count }, (_, i) => ({ serialNo: first + i, epcNo: epcNoOf(m, first + i) }));
   // A Material Code given to another finished good could make the same number again.
   const taken = await tx.epcTag.findFirst({ where: { epcNo: { in: numbers.map((n) => n.epcNo) } }, select: { epcNo: true } });
   if (taken) throw errors.rule("EPC_TAKEN", `${taken.epcNo} already belongs to another product that had this Material Code.`);
   const { materialId, count, qty, ...rest } = input;
-  await tx.epcTag.createMany({ data: numbers.map((n) => ({ ...n, ...rest, materialId, qty: D(qty), remainingQty: D(qty), uom: m.uom, createdAt: now, createdById: a.user.id })) });
+  await tx.epcTag.createMany({ data: numbers.map((n) => ({ ...n, ...rest, materialId, qty: D(qty), remainingQty: D(qty), uom, createdAt: now, createdById: a.user.id })) });
   const units = await tx.epcTag.findMany({ where: { materialId, serialNo: { gte: first } }, orderBy: { serialNo: "asc" }, select: { id: true, epcNo: true } });
   const range = count === 1 ? units[0]!.epcNo : `${units[0]!.epcNo} to ${units.at(-1)!.epcNo}`;
   await recordAudit(tx, a.ctx, {
@@ -57,10 +60,28 @@ export async function receiveUnits(tx: Tx, a: Actor, input: ReceiveInput, now: D
     entityType: "epc_tag",
     entityId: units[0]!.id,
     recordRef: range,
-    next: { material: wmsCode(m), count, qtyEach: q(D(qty)), uom: m.uom, lotRef: rest.lotRef, supplierName: rest.supplierName, wmsReceiptRef: rest.wmsReceiptRef },
+    next: { material: wmsCode(m), count, qtyEach: q(D(qty)), uom, lotRef: rest.lotRef, supplierName: rest.supplierName, wmsReceiptRef: rest.wmsReceiptRef },
     remarks: rest.remarks,
   });
   return { range, units };
+}
+
+/**
+ * What the demo WMS receives gets its label ID by itself (user request 2026-12-28):
+ * one EPC per material received, over the whole quantity. Only for the demo: the
+ * real count follows the rolls that came, so this is the one place to change then.
+ */
+export const receiveForDemo = (tx: Tx, a: Actor, x: { materialId: string; qty: string | number; uom: string; lotRef: string; prNo: string | null }, now: Date) =>
+  receiveUnits(tx, a, { materialId: x.materialId, qty: x.qty, uom: x.uom, count: 1, lotRef: x.lotRef, supplierName: null, wmsReceiptRef: x.prNo, remarks: null }, now);
+
+/** EPCs in use per lot (`lotKey()`), in the order of their numbers. */
+export const lotKey = (x: { materialId: string; lotRef: string | null }) => `${x.materialId}/${x.lotRef?.toUpperCase()}`;
+export async function epcsOfLots(db: DbOrTx, lots: { materialId: string; lotRef: string }[]) {
+  const byLot = new Map<string, string[]>();
+  if (!lots.length) return byLot;
+  const found = await db.epcTag.findMany({ where: { status: { not: "VOID" }, OR: lots.map((l) => ({ materialId: l.materialId, lotRef: l.lotRef })) }, orderBy: { serialNo: "asc" }, select: { epcNo: true, materialId: true, lotRef: true } });
+  for (const x of found) byLot.set(lotKey(x), [...(byLot.get(lotKey(x)) ?? []), x.epcNo]);
+  return byLot;
 }
 
 async function lockEpc(tx: Tx, where: Prisma.EpcTagWhereUniqueInput) {

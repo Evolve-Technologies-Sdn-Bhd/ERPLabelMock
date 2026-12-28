@@ -47,7 +47,7 @@ export function MachineDownNote({ m, onLeave }: { m: DownMachine; onLeave: () =>
                   <Link to={`/planning/machine-schedule?wo=${s.workOrderId}`} className="font-semibold text-primary hover:underline" onClick={onLeave}>
                     {s.woNo}
                   </Link>{" "}
-                  {s.process}: {formatQty(s.made)} {s.uom} made, <b>{formatQty(s.left)} left</b>
+                  {s.process}: {s.started ? <>{formatQty(s.made)} {s.uom} made, <b>{formatQty(s.left)} left</b></> : <>not started, assigned to this machine</>}
                 </p>
                 <p className="text-muted">
                   Wait for the repair: {s.waitEnd ? `ends ${when(ms(s.waitEnd))}` : "end not known"}. {!s.best ? "No other machine can take it now." : s.best.move ? `Move to ${s.best.code}: ends ${when(ms(s.best.end))}.` : "Waiting is quicker than moving."}

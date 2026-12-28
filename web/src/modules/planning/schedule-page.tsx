@@ -16,7 +16,7 @@ import { DeliveryCheck } from "./delivery-check";
 import { localDay, shiftDay } from "./ops-api";
 import type { CutDrop } from "./queue-drag";
 import { hours, REASON_LABEL, useScheduleBoard, useScheduleRun, useScheduleSettings, type ScheduleOp, type ScheduleRun, type ScheduleSettings } from "./schedule-api";
-import { moved, ms, Timeline, when } from "./schedule-timeline";
+import { moved, Timeline } from "./schedule-timeline";
 import { WipDialog } from "./wip-dialog";
 
 /**
@@ -25,7 +25,6 @@ import { WipDialog } from "./wip-dialog";
  * Every calculation is a draft the planner reviews before applying.
  */
 
-const time = (iso: string) => new Date(iso).toLocaleTimeString("en-MY", { hour: "2-digit", minute: "2-digit", hour12: false });
 const lateText = (min: number | null) => (min ? `${hours(min)} late` : null);
 const shiftText = (min: number | null) => (min === null ? "—" : min === 0 ? "No change" : `${min > 0 ? "+" : "−"}${hours(Math.abs(min))}`);
 
@@ -112,7 +111,7 @@ function ScheduleBoard() {
         <ErrorState error={board.error} onRetry={() => void board.refetch()} />
       ) : (
         <>
-          <RunStrip run={run} />
+          <RunStrip run={run} late={board.data?.late ?? []} />
           <DeliveryCheck onOpen={setWip} />
           <Timeline board={board.data!} onOpen={setWip} onMachine={(id) => navigate(`/planning/machine-schedule/${id}`)} onCut={onCut} canMove={can("shopfloor.machine.change.approve")} />
           {run && run.summary.unscheduled.length > 0 && <UnscheduledList run={run} />}
@@ -128,7 +127,7 @@ function ScheduleBoard() {
   );
 }
 
-export function RunStrip({ run }: { run: ScheduleRun | null }) {
+export function RunStrip({ run, late }: { run: ScheduleRun | null; late: string[] }) {
   if (!run)
     return (
       <div className="rounded-md edge bg-surface p-4 text-sm text-muted">
@@ -147,7 +146,7 @@ export function RunStrip({ run }: { run: ScheduleRun | null }) {
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
       {stat("Applied plan", run.runNo, s.automatic ? `Updated by itself · ${formatDateTime(run.decidedAt)}` : `${run.kind === "URGENT_INSERT" ? "Put first" : "Replan"} · ${formatDateTime(run.decidedAt)}${run.decidedByName ? ` · ${run.decidedByName}` : ""}`, s.automatic ? (run.reason ?? undefined) : undefined)}
       {stat("Steps planned", s.operationCount, `${s.jobCount} Job Orders · ${s.machinesUsed.length} machines`)}
-      {stat("Late when it was calculated", <span className={cn(s.late.length && "text-danger")}>{s.late.length}</span>, s.late.slice(0, 3).map((l) => l.woNo).join(", ") || "All on time")}
+      {stat("Expected late now", <span className={cn(late.length && "text-danger")}>{late.length}</span>, late.slice(0, 3).join(", ") || "All on time")}
       {stat("Not planned", <span className={cn(s.unscheduled.length && "text-warning")}>{s.unscheduled.length}</span>, s.unscheduled.length ? "See the list below" : "Every open step is planned")}
     </div>
   );
@@ -159,11 +158,11 @@ function opColumns(): Column<ScheduleOp>[] {
     { key: "start", header: "Start", cell: (o) => (
         <span className="whitespace-nowrap tabular-nums">
           {formatDateTime(o.plannedStart)}
-          {moved(o) && <span className="block text-xs text-muted">now expected {when(ms(o.expected!.start))}</span>}
+          {moved(o) && <span className="block text-xs text-muted">now expected {formatDateTime(o.expected!.start)}</span>}
           {o.waiting && <span className="block text-xs text-danger">can't run now</span>}
         </span>
       ) },
-    { key: "end", header: "End", hideOnMobile: true, cell: (o) => <span className="whitespace-nowrap tabular-nums">{time(o.plannedEnd)}{new Date(o.plannedEnd).toDateString() !== new Date(o.plannedStart).toDateString() ? ` (${formatDate(o.plannedEnd)})` : ""}</span> },
+    { key: "end", header: "End", hideOnMobile: true, cell: (o) => <span className="whitespace-nowrap tabular-nums">{formatDateTime(o.plannedEnd)}</span> },
     { key: "seq", header: "#", className: "w-10 tabular-nums", cell: (o) => o.seq },
     { key: "job", header: "Job Order", cell: (o) => <span className="font-medium whitespace-nowrap">{o.woNo}</span> },
     { key: "step", header: "Step", cell: (o) => `${o.stepSeq}. ${o.process}` },
@@ -372,6 +371,17 @@ export function PutFirstDialog({ onClose, onDone, job }: { onClose: () => void; 
   );
 }
 
+/** An empty machine can still be the slower one: say so before it is applied. */
+function SlowerMachine({ move }: { move: ScheduleRun["summary"]["move"] }) {
+  const from = move?.from;
+  if (!move?.minutes || !from?.minutes || move.minutes <= from.minutes) return null;
+  return (
+    <p className="rounded-md bg-warning-soft p-3 text-sm">
+      <b>{move.machineCode}</b> is slower for this job: {move.process} takes {hours(move.minutes)} there and {hours(from.minutes)} on {from.machineCode}. Speeds are set in Master Data › Machine.
+    </p>
+  );
+}
+
 /** Where the dropped step really goes: the scheduler takes the machine that finishes it earliest, and its earlier steps come first. */
 function DropResult({ run, drop }: { run: ScheduleRun; drop: CutDrop }) {
   const ops = run.operations.filter((o) => o.woProcessId === drop.woProcessId).sort((a, b) => a.plannedStart.localeCompare(b.plannedStart));
@@ -409,7 +419,7 @@ export function ReviewDialog({ id, onClose, drop, discardOnLeave }: { id: string
       size="xl"
       onClose={leave}
       title={r ? `${r.kind === "URGENT_INSERT" ? "Put first" : "Replan"} ${r.runNo}` : "Schedule"}
-      description={r ? `Calculated ${formatDateTime(r.createdAt)}${r.createdByName ? ` by ${r.createdByName}` : ""} · plans to ${formatDateTime(r.horizonEnd)} · frozen until ${time(r.frozenUntil)}${r.reason ? ` · Reason: ${r.reason}` : ""}` : undefined}
+      description={r ? `Calculated ${formatDateTime(r.createdAt)}${r.createdByName ? ` by ${r.createdByName}` : ""} · plans to ${formatDateTime(r.horizonEnd)} · frozen until ${formatDateTime(r.frozenUntil)}${r.reason ? ` · Reason: ${r.reason}` : ""}` : undefined}
       footer={
         r?.status === "DRAFT" && mayDecide ? (
           <>
@@ -435,6 +445,7 @@ export function ReviewDialog({ id, onClose, drop, discardOnLeave }: { id: string
           {r!.status !== "DRAFT" && <Badge tone="neutral">This run is {r!.status.toLowerCase()}</Badge>}
           {drop && <DropResult run={r!} drop={drop} />}
           {!drop && s!.move && <p className="rounded-md bg-info-soft p-3 text-sm">{s!.move.process} of the urgent Job Order moves to <b>{s!.move.machineCode}</b> and stays there.</p>}
+          <SlowerMachine move={s!.move} />
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {(
               [
@@ -460,7 +471,7 @@ export function ReviewDialog({ id, onClose, drop, discardOnLeave }: { id: string
                   { key: "before", header: "Finish before", cell: (x) => formatDateTime(x.before) },
                   { key: "after", header: "Finish after", cell: (x) => formatDateTime(x.after) },
                   { key: "shift", header: "Change", cell: (x) => <span className={cn("tabular-nums", (x.shiftMinutes ?? 0) > 0 && "text-warning", (x.shiftMinutes ?? 0) < 0 && "text-success")}>{shiftText(x.shiftMinutes)}</span> },
-                  { key: "late", header: "", cell: (x) => (x.becomesLate ? <Badge tone="danger">Becomes late</Badge> : lateText(x.lateAfter) ? <Badge tone="warning">{lateText(x.lateAfter)}</Badge> : null) },
+                  { key: "late", header: "", cell: (x) => (x.becomesLate ? <Badge tone="danger">Becomes late</Badge> : lateText(x.lateAfter) ? <Badge tone="warning">{x.lateBefore ? "Late already" : lateText(x.lateAfter)}</Badge> : null) },
                 ]}
                 rows={s!.impact}
                 rowKey={(x) => x.workOrderId}
@@ -471,7 +482,7 @@ export function ReviewDialog({ id, onClose, drop, discardOnLeave }: { id: string
           {s!.late.length > 0 && (
             <p className="flex items-start gap-2 rounded-md bg-danger-soft p-3 text-sm">
               <AlertTriangle className="mt-0.5 size-4 shrink-0 text-danger" />
-              <span>Finish after the required date: {s!.late.map((l) => `${l.woNo} (${lateText(l.lateMinutes)})`).join(", ")}</span>
+              <span>Finish after the required date: {s!.late.map((l) => `${l.woNo} (${lateText(l.lateMinutes)}${l.requiredDate && l.requiredDate < localDay(new Date(r!.fromAt)) ? ", the date had already passed" : ""})`).join(", ")}</span>
             </p>
           )}
           <DataTable columns={opColumns()} rows={[...r!.operations].sort((a, b) => a.plannedStart.localeCompare(b.plannedStart))} rowKey={(o) => o.id} empty={<p className="px-4 py-6 text-center text-sm text-muted">Nothing could be planned.</p>} />

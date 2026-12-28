@@ -9,10 +9,12 @@ import { formatDate, formatQty } from "@/lib/utils";
 import { useInspectionTemplates } from "@/modules/qc/api";
 import { useAuth } from "@/stores/auth";
 import { ScreenTitle, useListPath } from "./handheld-home";
+import { signal } from "./feedback";
 import { ScanBox } from "./scan-box";
+import { sameCode } from "./scanned";
 import { TxButton, TxError, useTransaction } from "./transaction";
 import type { Session } from "./types";
-import { Actions, Alert, allowLeave, Big, CheckCard, FormScreen, NumberInput, Panel, PassTiles, QtyInput, RowButton, TextInput, Tile } from "./ui";
+import { Actions, Alert, allowLeave, Big, CheckCard, FormScreen, NumberInput, Panel, PassTiles, QtyInput, RowInfo, TextInput, Tile } from "./ui";
 import { useSteps } from "./use-params";
 
 /*
@@ -154,9 +156,26 @@ interface InkBatch {
   colour: { code: string; name: string } | null;
 }
 export function InkIssueForm({ session, onCancel, onDone }: { session: Session; onCancel: () => void; onDone: (title: string, lines: string[]) => void }) {
-  const [search, setSearch] = useState("");
-  const batches = useQuery({ queryKey: ["hh", "ink", search], queryFn: () => api.get<InkBatch[]>(`/ink/batches${qs({ q: search || undefined, left: "1", page: 1, pageSize: 20 })}`) });
+  const batches = useQuery({ queryKey: ["hh", "ink"], queryFn: () => api.get<InkBatch[]>(`/ink/batches${qs({ left: "1", page: 1, pageSize: 20 })}`) });
   const [picked, setPicked] = useState<InkBatch | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const scan = async (code: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const b = (await api.get<InkBatch[]>(`/ink/batches${qs({ q: code, left: "1", page: 1, pageSize: 20 })}`)).find((x) => sameCode(x.batchNo, code));
+      if (!b) throw new Error(`No ink batch ${code} with ink left.`);
+      if (b.expired) throw new Error(`${b.batchNo} is expired. Take another batch.`);
+      signal(true);
+      setPicked(b);
+    } catch (e) {
+      signal(false);
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
   const [qty, setQty] = useState("");
   const tx = useTransaction();
   const save = () =>
@@ -168,15 +187,14 @@ export function InkIssueForm({ session, onCancel, onDone }: { session: Session; 
     <FormScreen title="Issue ink to this job" subtitle={`${session.workOrder.woNo}, ${session.process.name}`} onCancel={onCancel} dirty={!!picked}>
       {!picked ? (
         <>
-          <ScanBox label="Scan the ink batch label, or type its number or colour" placeholder="e.g. INK-2026-00001" onScan={setSearch} />
+          <ScanBox label="Scan the ink batch label" placeholder="e.g. INK-2026-00001" onScan={(c) => void scan(c)} busy={busy} />
+          {error && <Alert tone="danger">{error}</Alert>}
           {batches.isPending && <Spinner />}
-          {batches.data?.length === 0 && <Alert tone="info">No ink batch with ink left{search ? ` matches “${search}”` : ""}.</Alert>}
+          {batches.data?.length === 0 && <Alert tone="info">No ink batch with ink left.</Alert>}
           <div className="grid gap-2">
             {batches.data?.map((b) => (
-              <RowButton
+              <RowInfo
                 key={b.id}
-                disabled={b.expired}
-                onClick={() => setPicked(b)}
                 title={b.batchNo}
                 sub={
                   <>
@@ -203,7 +221,7 @@ export function InkIssueForm({ session, onCancel, onDone }: { session: Session; 
           </Panel>
           <QtyInput label="Quantity taken to the press" value={qty} onChange={setQty} unit={picked.uom} autoFocus />
           <Button size="lg" className="w-full" onClick={() => (setPicked(null), setQty(""), tx.clear())}>
-            Choose another batch
+            Scan another batch
           </Button>
           <TxError tx={tx} onRetry={save} />
           <Actions>
@@ -272,7 +290,7 @@ export function HandheldRolls() {
   const [done, setDone] = useState<string | null>(null);
   const found = useQuery({ queryKey: ["hh", "roll", code], queryFn: () => api.get<Roll[]>(`/rolls${qs({ q: code, page: 1, pageSize: 5 })}`), enabled: !!code });
   const rows = found.data;
-  const roll = rows?.find((r) => r.rollNo.toUpperCase() === code.toUpperCase()) ?? (rows?.length === 1 ? rows[0] : undefined);
+  const roll = rows?.find((r) => r.rollNo.toUpperCase() === code.toUpperCase());
   const scan = (c: string) => {
     setDone(null);
     if (c.toUpperCase() === code.toUpperCase()) void found.refetch();
@@ -308,7 +326,7 @@ export function HandheldRolls() {
       <ScreenTitle icon={Disc3} title="Rolls" onBack={() => navigate(listPath)} />
       <ScanBox label="Scan the roll label" placeholder="e.g. ROL-2026-000001" onScan={scan} busy={found.isFetching} />
       {found.error && !rows && <Alert tone="danger">{(found.error as Error).message}</Alert>}
-      {rows && !roll && <Alert tone="danger">{rows.length ? "More than one roll matches. Scan the roll label." : `No roll ${code}.`}</Alert>}
+      {rows && !roll && <Alert tone="danger">No roll {code}.</Alert>}
       {done && <Alert tone="success">{done}</Alert>}
       {roll && (
         <Panel>

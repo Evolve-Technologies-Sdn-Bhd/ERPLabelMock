@@ -232,6 +232,8 @@ its server tests run in four parts, each with its own MySQL, so they need nothin
   the same keys in `LIST_FILTERS` (`web/src/config/list-filters.ts`), `useColumnFilters(listId)` on the page (kept in the URL).
   A list the browser has whole: `DataTable` makes them from its cells; a cell that is its own component or an input needs `Column.text`. `<Paged>`: pass `filters`.
   A new column = a new filter; figures calculated on read can't be filtered by the server. `server/tests/column-filters.test.ts`.
+- **Dates and times (2026-12-28, user request):** one format in every table column, `28 Dec 2026, 14:01` (24 hours, always with its date): `formatDateTime()`;
+  a day alone `formatDate()`, both in `web/src/lib/utils.ts`. `formatTime()` only where the day is already on screen (shift, timeline). Never format a date in a page.
 - **Paging:** the user chooses the rows per page under any table (default
   10, one choice for every table, kept in the browser; `PAGE_SIZES` in
   `web/src/lib/api.ts`). `api.list` sends it with every `page=`, so never pass a
@@ -298,15 +300,17 @@ its server tests run in four parts, each with its own MySQL, so they need nothin
   stays (`move` of `POST /planning/schedule/urgent`): machines from `moveTargets()` (Master Card category, working, with a speed), user also needs
   `shopfloor.machine.change.approve`; kept in the draft's summary, and applying it makes a normal machine change. Touch and keyboard use Put first.
   The page of a machine (any day; `canPutFirst` from the server, judged on the whole queue) has the same with a handle per job: drag it to the top, or press it.
-  Drag logic for both: `queue-drag.tsx`.
+  Drag logic for both: `queue-drag.tsx`. **Impact (2026-12-28):** "Finish before" = the applied plan replayed from now (`liveForecast()`), never its planned times, which
+  can be in the past; a move to a slower machine says both times (`move.minutes` / `move.from`).
+  Late, everywhere = expected ready now after the end of the required date; never judged on the stored times of a plan.
 - **Replan, Put first and schedule settings (2026-12-28, user request; replaces the Auto schedule and Urgent insert forms):**
   Replan (Machine Schedule) calculates at once and shows the review; leaving it undecided discards the draft. Put first is on the
   Job Order (`WipDialog` and the Job Order page, `canPutFirst()`) and asks only the reason; the cut-queue journey also asks which Job Order.
   Days ahead, frozen window and QC and packing hours are one row (`schedule_settings`, `schedule-settings.ts`, Settings button), read by
   every calculation: never an entry or a parameter of one. Put first ignores the frozen window for its own run only. On screen say Replan and
   Put first; "auto schedule" in these notes = the same calculation. The plan still doesn't follow a breakdown, priority, shift or speed change by itself.
-- **Shopfloor pages (2026-12-28, user request):** one concept per page, no tabs (`monitor-pages.tsx`). Machine Output Control = machines now, then one table
-  of output (per machine also running hours, breakdown hours, utilisation). Check In/Check Out, Machine Downtime (breakdowns + stops) and Machine Change
+- **Shopfloor pages (2026-12-28, user request):** one concept per page (`monitor-pages.tsx`); only Machine Downtime has two tabs, Breakdowns and Stops during a job (`?tab=stops`), so one table shows at a time. Machine Output Control = machines now, then one table
+  of output (per machine also running hours, breakdown hours, utilisation). Check In/Check Out, Machine Downtime (Report breakdown there = the handheld's `BreakdownForm` in a window) and Machine Change
   are their own menu pages; old `?tab=` links redirect (`OldOutputTabs`, router).
 - **Production time (2026-12-08, user request):** no production in a break,
   during a breakdown or outside the shifts. `workedSpans()` (`calendar.rules.ts`)
@@ -538,7 +542,7 @@ its server tests run in four parts, each with its own MySQL, so they need nothin
 - **Material before Check In (2026-12-24, user decision):** the first Check In of a Job Order is refused (`ISSUE_MATERIAL_FIRST`, `issueFirstBlocker()` in
   `session.service.ts`) until every material on its MRS has something issued; a part of the quantity is enough, the rest is a warning. Not for a sample, a started
   job or a split order without an MRS; it never takes the job off the machine's list or the schedule. The material is scanned on the handheld Job Order screen and in the
-  production journey (`handheld/job-material.tsx`: EPC, lot or Material Code), saved by the normal issue route. Operators, supervisors and the store have `shopfloor.material.issue`;
+  production journey (`handheld/job-material.tsx`: EPC, booked lot, or Material Code then the lot), saved by the normal issue route. Operators, supervisors and the store have `shopfloor.material.issue`;
   making or cancelling an MRS stays `planning.mrs.issue`.
 - **Same rules for desktop and handheld:** one backend service per action;
   handheld screens are separate mobile-first UI over the same API.
@@ -549,6 +553,12 @@ its server tests run in four parts, each with its own MySQL, so they need nothin
   (`dirty`). Every write goes through `useTransaction()` (`clientTxnId`, server `idempotent()` / `idempotentIf()`): the same id with other figures is refused
   (`SAVED_EARLIER`), never answered with the old result. A session that runs out keeps the form behind the sign-in. Show an error screen only when there is no data (`!q.data`):
   a lost refresh must not close a form. Requests give up after 20 s here only. The forms in `forms.tsx` also run in the web user journeys (`InHandheld` = false: no fixed bars, no sound).
+  **Scan, never select (2026-12-28, user decision "scan + backup"):** on the handheld a Job Order, machine, material unit, ink batch, roll and the new machine of a
+  change are scanned; their lists are `RowInfo` (only tell what to look for), never buttons. Start of a job: Job Order (`/hh/job/:woNo`) → machine → material → Check In;
+  the machine is never taken from the plan or the pinned handheld, and a machine screen opens only on its own label (`scannedMachine`, `MachineGate`; forgotten on the start screen).
+  Material: EPC, or Material Code then the lot (`UnitScan`, `GET …/handheld/lines/:id/unit/:code` refuses the barcode of anything else). Backup in `ScanBox`: "Can't scan" = the whole
+  code typed with a reason, "The unit has no label" = a reason; both are kept in the audit trail (`CODE_TYPED`, `POST …/handheld/typed`) before going on. Reasons, defects, quantities and
+  results stay chosen. A waiting IQC / OQC lot opens by its inspection no. (barcode of the printed report) or, at OQC, its Job Order. Still tapped: the material search when a lot is received (nothing of ours is on it yet). The web journeys (`InHandheld` = false) still choose.
   New notification = say its handheld screen in `links.ts`. Not built (needs the user's decision): badge / PIN sign-in, saving on the device while offline.
 - **Frontend:** call the API only through `api` (`web/src/lib/api.ts`, adds
   CSRF + device id). Auth state only in `useAuth()` (memory, not persisted).

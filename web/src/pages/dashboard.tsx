@@ -472,7 +472,7 @@ function Schedule({ rows, jobs }: { rows: ScheduleRow[]; jobs: NonNullable<Dash[
                     {fmt(r.remaining)} <span className="text-xs font-normal text-muted">{r.uom}</span>
                   </td>
                   <td className="py-2 pl-4 whitespace-nowrap">
-                    {day(r.requiredDate)}
+                    {formatDate(r.requiredDate)}
                     <span className={cn("ml-1.5 rounded px-1.5 py-0.5 text-xs font-medium", DUE_LABEL[r.due].cls)}>{DUE_LABEL[r.due].text}</span>
                     {!r.scheduled && <span className="block text-xs text-muted">No planned date</span>}
                   </td>
@@ -611,7 +611,7 @@ function OutputChart({ days, period }: { days: { date: string; good: number; rej
             <tbody>
               {days.map((x) => (
                 <tr key={x.date}>
-                  <td>{x.date}</td>
+                  <td>{formatDate(x.date)}</td>
                   <td>{x.good}</td>
                   <td>{x.reject}</td>
                 </tr>

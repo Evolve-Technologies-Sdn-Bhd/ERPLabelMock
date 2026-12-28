@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { Badge, type Tone } from "@/components/ui";
-import { formatDateTime, formatQty, humanize } from "@/lib/utils";
+import { formatDateTime, formatQty, formatTime, humanize } from "@/lib/utils";
 
 /**
  * The floor a shift handover carries (server `snapshot()`, v2). Handovers
@@ -25,9 +25,8 @@ export interface HandoverFloor {
 }
 
 const SEVERITY: Record<string, Tone> = { critical: "danger", high: "danger", medium: "warning", low: "neutral" };
-const clock = (v: string) => new Date(v).toLocaleTimeString("en-MY", { hour: "2-digit", minute: "2-digit" });
 /** Time only on the day of `ref` (the shift start), else with the date. */
-const at = (v: string, ref?: string) => (ref && new Date(v).toDateString() === new Date(ref).toDateString() ? clock(v) : formatDateTime(v));
+const at = (v: string, ref?: string) => (ref && new Date(v).toDateString() === new Date(ref).toDateString() ? formatTime(v) : formatDateTime(v));
 const cap = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
 const OUTPUT_CONTROL = "/shopfloor/machine-output-control";
 const DOWNTIME = "/shopfloor/machine-downtime";
@@ -114,7 +113,7 @@ export function HandoverFloorView({ floor, links = true }: { floor: HandoverFloo
               {s.stops.map((d) => (
                 <li key={`${d.machineId}-${d.startedAt}`} className="flex items-start justify-between gap-3 py-1.5">
                   <span>
-                    <Ref to={DOWNTIME} links={links}>
+                    <Ref to={`${DOWNTIME}?tab=stops`} links={links}>
                       {d.machine}
                     </Ref>{" "}
                     stopped: {d.reason}

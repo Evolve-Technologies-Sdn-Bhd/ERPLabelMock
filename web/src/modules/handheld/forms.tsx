@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { AlertOctagon, CheckCircle2, Pause, Play, Wrench } from "lucide-react";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { checkoutLabel, CHECKOUT_TYPES } from "@/components/status";
 import { Button, Dialog, Spinner } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -11,9 +11,13 @@ import type { Interruption } from "@/modules/planning/schedule-api";
 import { useDowntimeReasons } from "@/modules/shopfloor/downtime";
 import { rejectNotice, type RejectLimit } from "@/modules/shopfloor/reject";
 import { useShopfloorReference, useWasteReady, wastePayload, type WasteDraft } from "@/modules/shopfloor/waste";
+import { InHandheld } from "./context";
+import { signal } from "./feedback";
+import { ScanBox } from "./scan-box";
+import { sameCode } from "./scanned";
 import { TxButton, TxError, useTransaction } from "./transaction";
 import type { Dashboard, Session } from "./types";
-import { Actions, Alert, FormScreen, Panel, QtyInput, TextInput, Tile, type Notice } from "./ui";
+import { Actions, Alert, FormScreen, Panel, QtyInput, RowInfo, TextInput, Tile, type Notice } from "./ui";
 import { WasteEditor } from "./waste-editor";
 
 /** Forms of a running job. The web user journeys use the same ones. */
@@ -106,10 +110,29 @@ export interface AltMachine {
   available: boolean;
   note: string | null;
 }
-/** Machines a step can go to. */
+/** Machines a step can go to: scanned on the handheld, chosen in the web journeys. */
 export function MachineTiles({ machines, value, onChange }: { machines: AltMachine[] | undefined; value: string; onChange: (id: string) => void }) {
+  const inApp = useContext(InHandheld);
+  const [error, setError] = useState<string | null>(null);
   if (!machines) return <Spinner />;
   if (!machines.length) return <Alert tone="warning">No other machine can do this process.</Alert>;
+  if (inApp) {
+    const scan = (code: string) => {
+      const m = machines.find((x) => sameCode(x.code, code));
+      signal(!!m?.available);
+      setError(!m ? `${code.toUpperCase()} can't do this process, or is the machine the job is on.` : m.available ? null : `${m.code} can't be used${m.note ? `: ${m.note}` : ""}.`);
+      if (m?.available) onChange(m.id);
+    };
+    return (
+      <div className="space-y-2">
+        <ScanBox label="Scan the new machine" placeholder="Machine code" onScan={scan} />
+        {error && <Alert tone="danger">{error}</Alert>}
+        {machines.map((m) => (
+          <RowInfo key={m.id} highlight={value === m.id} title={m.code} sub={m.note ? `${m.name}, ${m.note}` : m.name} aside={value === m.id && <CheckCircle2 className="size-6 text-success" aria-label="Scanned" />} />
+        ))}
+      </div>
+    );
+  }
   return (
     <div className="grid gap-2">
       {machines.map((m) => (
@@ -161,7 +184,7 @@ export function CheckOutForm({ session, cut, onCancel, onDone }: { session: Sess
         : short && !remarks.trim()
           ? "Give the reason for stopping short"
           : type === "MACHINE_CHANGE" && (!toMachineId || !changeReason.trim())
-            ? "Choose the machine and give the reason"
+            ? "Give the new machine and the reason"
             : type === "MACHINE_BREAKDOWN" && !breakdownReason
               ? "Choose the breakdown reason"
               : null;

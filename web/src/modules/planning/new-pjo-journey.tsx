@@ -6,6 +6,7 @@ import { PageHeader, SearchInput } from "@/components/common";
 import { Journey, NextJourney, type JourneyStep } from "@/components/journey";
 import { Badge, Button, Card, Checkbox, Field, Input, Select, Textarea } from "@/components/ui";
 import { api, ApiError, qs } from "@/lib/api";
+import { formatDate } from "@/lib/utils";
 import { useAuth } from "@/stores/auth";
 import { rev, useUoms, type BomRow } from "@/modules/bom/api";
 import { ArtworkThumb } from "@/modules/bom/artwork";
@@ -296,7 +297,7 @@ export function NewPjoJourneyPage() {
             <dd>
               {orderQty.toLocaleString()} {order.uom}
               {order.customerRef && ` · PO ${order.customerRef}`}
-              {order.requiredDate && ` · required ${order.requiredDate}`} · {order.priority.toLowerCase()} priority
+              {order.requiredDate && ` · required ${formatDate(order.requiredDate)}`} · {order.priority.toLowerCase()} priority
             </dd>
             <dt className="text-muted">Route</dt>
             <dd>{routineId ? routines.data?.find((r) => r.id === routineId)?.code : (card?.routine?.code ?? "—")}</dd>

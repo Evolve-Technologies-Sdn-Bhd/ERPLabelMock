@@ -3,7 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { DataTable, ErrorState, LoadingState, PageHeader, SearchInput, type Column } from "@/components/common";
+import { DataTable, ErrorState, LoadingState, PageHeader, SearchInput, Tabs, type Column } from "@/components/common";
+import { withParams } from "@/components/forms";
 import { checkoutLabel, StatusBadge } from "@/components/status";
 import { Button, Checkbox, Dialog, Field, Input, Select } from "@/components/ui";
 import { api, qs } from "@/lib/api";
@@ -14,6 +15,7 @@ import { useToast } from "@/stores/toast";
 import { ChangeMachineDialog, type MovableStep } from "@/modules/planning/order-dialogs";
 import { useMachines, usePlanningMutation, type MachineStatus } from "@/modules/planning/api";
 import { DowntimeList, type OpenStop } from "./downtime";
+import { ReportBreakdownDialog } from "./report-breakdown";
 
 export interface BoardMachine {
   stop: OpenStop | null;
@@ -124,20 +126,41 @@ export function MachineOutputControlPage() {
   );
 }
 
-/** Shopfloor › Machine Downtime: machines that broke down, and stops while the job stays checked in. */
+/** Shopfloor › Machine Downtime: machines that broke down, and stops while the job stays checked in; one tab each. */
 export function MachineDowntimePage() {
   const { can } = useAuth();
+  const [reporting, setReporting] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const stops = can("shopfloor.output.view");
+  const tab = stops && params.get("tab") === "stops" ? "stops" : "breakdowns";
+  const open = (id: "breakdowns" | "stops") => setParams(withParams({ tab: id === "stops" ? id : null }));
   return (
     <>
-      <PageHeader title="Machine Downtime" description="Why machines were not producing: breakdowns to repair and release, and short stops during a job." crumbs={[{ label: "Shopfloor" }, { label: "Machine Downtime" }]} />
-      <h2 className="mb-2 font-display text-lg font-semibold">Breakdowns</h2>
-      <Breakdowns />
-      {can("shopfloor.output.view") && (
-        <>
-          <h2 className="mt-8 mb-2 font-display text-lg font-semibold">Stops during a job</h2>
-          <DowntimeList />
-        </>
+      <PageHeader
+        title="Machine Downtime"
+        description="Why machines were not producing: breakdowns to repair and release, and short stops during a job."
+        crumbs={[{ label: "Shopfloor" }, { label: "Machine Downtime" }]}
+        actions={
+          can("shopfloor.breakdown.report") &&
+          can("shopfloor.output.view") && (
+            <Button variant="primary" onClick={() => setReporting(true)}>
+              Report breakdown
+            </Button>
+          )
+        }
+      />
+      {reporting && <ReportBreakdownDialog onClose={() => setReporting(false)} onReported={() => open("breakdowns")} />}
+      {stops && (
+        <Tabs
+          tabs={[
+            { id: "breakdowns", label: "Breakdowns" },
+            { id: "stops", label: "Stops during a job" },
+          ]}
+          value={tab}
+          onChange={open}
+        />
       )}
+      {tab === "stops" ? <DowntimeList /> : <Breakdowns />}
     </>
   );
 }

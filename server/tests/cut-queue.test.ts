@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
 import { beforeEach, describe, expect, it } from "vitest";
+import { addDays, dayKey } from "../src/lib/day";
 import { setupDb } from "./db-helpers";
 
 /** Cut queue: the urgent Job Order goes right after the one running now, which is never stopped (user request 2026-12-23). */
@@ -163,6 +164,43 @@ describe("moved to another machine by the cut queue (user request 2026-12-24)", 
     expect(order(await auto(), fx1)).toContain(b.woNo);
     expect((await tryIn(fx2, b).expect(422)).body.code).toBe("ASSIGNED_ELSEWHERE");
     expect(c.woNo).toBeTruthy();
+  });
+
+  it("compares with what the plan gives now, not with planned times that have passed, and tells a slower machine", async () => {
+    await secondFlexo();
+    await admin.put(`/planning/machines/${fx2}/rates`, { rates: [{ processId: print, rate: 100, rateUom: "PCS", ratePer: "MINUTE", setupMinutes: 15 }] }).expect(200);
+    const wo = await newWo(20_000);
+    const behind = await newWo(20_000);
+    await planner.post(`/planning/schedule/runs/${(await auto()).id}/apply`).expect(200);
+    // Nobody starts it: two days later its planned times and its required date are over.
+    await t.db.productionJobOrder.update({ where: { id: pjo }, data: { requiredDate: new Date(`${dayKey(t.clock.now())}T00:00:00Z`) } });
+    t.clock.advance(48 * 60 * MIN);
+    admin = await t.login("admin");
+    const run = (await move(admin, wo, fx2)).body.data;
+    expect(run.summary.move).toMatchObject({ machineCode: "FX-02", minutes: 215, from: { machineCode: "FX-01", minutes: 35 } });
+    const x = run.summary.impact.find((i: { woNo: string }) => i.woNo === wo.woNo);
+    // The job behind it gets the machine sooner: not "pushed later", although its planned time is two days ago.
+    expect(run.summary.impact.find((i: { woNo: string }) => i.woNo === behind.woNo)).toMatchObject({ shiftMinutes: -35 });
+    expect(run.operations.find((o: Op) => o.woNo === behind.woNo).queue).toBe("NORMAL");
+    expect(x).toMatchObject({ woNo: wo.woNo, before: new Date(t.clock.now().getTime() + 35 * MIN).toISOString(), shiftMinutes: 180, becomesLate: false });
+    expect(x.lateBefore).toBeGreaterThan(0);
+    expect(x.lateAfter - x.lateBefore).toBe(180);
+  });
+
+  it("a job that is ready in time now is not called late because of the times of an older plan", async () => {
+    const speed = (n: number) => admin.put(`/planning/machines/${fx1}/rates`, { rates: [{ processId: print, rate: n, rateUom: "PCS", ratePer: "MINUTE", setupMinutes: 15 }] }).expect(200);
+    await speed(1);
+    const wo = await newWo(6_000); // 100 hours at this speed
+    await t.db.productionJobOrder.update({ where: { id: pjo }, data: { requiredDate: new Date(`${addDays(dayKey(t.clock.now()), 3)}T00:00:00Z`) } });
+    await planner.post(`/planning/schedule/runs/${(await auto()).id}/apply`).expect(200);
+    const late = async () => ({
+      board: (await planner.get("/planning/schedule").expect(200)).body.data.late,
+      alerts: (await planner.get("/dashboard").expect(200)).body.data.alerts.filter((a: { type: string }) => a.type === "Schedule finishes late").map((a: { record: string }) => a.record),
+    });
+    expect(await late()).toEqual({ board: [wo.woNo], alerts: [wo.woNo] });
+    // The speed is put right; the applied plan is the same one.
+    await speed(1000);
+    expect(await late()).toEqual({ board: [], alerts: [] });
   });
 
   it("only to a machine that can take it, and never a running job", async () => {

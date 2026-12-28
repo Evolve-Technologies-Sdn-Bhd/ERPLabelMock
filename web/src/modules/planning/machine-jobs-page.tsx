@@ -7,13 +7,13 @@ import { StatusBadge, statusLabel } from "@/components/status";
 import { FilterText } from "@/components/list-filters";
 import { Filter } from "@/components/table-tools";
 import { Badge, Button, Input, Select } from "@/components/ui";
-import { cn, formatDate, formatQty } from "@/lib/utils";
+import { cn, formatDate, formatDateTime, formatQty } from "@/lib/utils";
 import { useAuth } from "@/stores/auth";
 import { PRIORITIES } from "./api";
 import { DragLabel, useQueueDrag } from "./queue-drag";
 import { MACHINE_JOB_FILTERS, useMachineJobs, useScheduleBoard, type MachineJob, type MachineJobFilter } from "./schedule-api";
 import { PutFirst, type FirstJob } from "./schedule-page";
-import { LOOK, ms, when } from "./schedule-timeline";
+import { LOOK } from "./schedule-timeline";
 import { WipDialog } from "./wip-dialog";
 
 const STATUSES = [
@@ -97,13 +97,13 @@ export function MachineJobsPage() {
       header: "Start",
       cell: (j) => (
         <span className="whitespace-nowrap tabular-nums">
-          {j.start ? when(ms(j.start)) : "Not known"}
+          {j.start ? formatDateTime(j.start) : "Not known"}
           {!j.planned && <span className="block text-xs text-muted">not in the plan</span>}
           {j.waiting && <span className="block text-xs text-danger">can't run now</span>}
         </span>
       ),
     },
-    { key: "end", header: "End", cell: (j) => <span className="whitespace-nowrap tabular-nums">{j.end ? when(ms(j.end)) : "Not known"}</span> },
+    { key: "end", header: "End", cell: (j) => <span className="whitespace-nowrap tabular-nums">{j.end ? formatDateTime(j.end) : "Not known"}</span> },
     {
       key: "qty",
       header: "Qty",

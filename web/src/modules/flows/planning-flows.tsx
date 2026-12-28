@@ -189,7 +189,7 @@ export function RescheduleFlow({ flow }: { flow: SystemFlow }) {
                 </p>
               </Card>
             )}
-            <RunStrip run={board.data.run} />
+            <RunStrip run={board.data.run} late={board.data.late} />
             {board.data.run && board.data.run.summary.unscheduled.length > 0 && <UnscheduledList run={board.data.run} />}
             <StepNav onNext={() => p.set({ step: "calculate" })} nextLabel="Calculate a new plan" />
           </div>

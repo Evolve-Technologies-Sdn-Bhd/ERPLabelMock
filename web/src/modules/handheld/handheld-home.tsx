@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, ArrowLeftRight, Bell, ClipboardCheck, ClipboardList, Disc3, Factory, PackageCheck, PackageOpen, Wrench, X, type LucideIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { ArrowLeft, ArrowLeftRight, Bell, ClipboardCheck, ClipboardList, Disc3, Factory, PackageCheck, PackageOpen, Wrench, type LucideIcon } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Navigate, useNavigate, useParams, useSearchParams } from "react-router";
 import { Badge } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
@@ -10,7 +10,8 @@ import { MOVEMENT_PATH, MOVEMENT_PERMISSION } from "@/modules/planning/ops-api";
 import { signal } from "./feedback";
 import { MATERIAL_TASKS } from "./handheld-material";
 import { ScanBox } from "./scan-box";
-import { Alert, ErrorPanel, IconTile, Loading, RowButton } from "./ui";
+import { findMachine, scanError, scannedMachine } from "./scanned";
+import { Alert, ErrorPanel, IconTile, Loading, RowButton, RowInfo } from "./ui";
 
 /**
  * Handheld start screen: one scan field for every barcode (machine, Job Order,
@@ -82,8 +83,9 @@ export function HandheldHome() {
   const home = useHome();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  /** A Job Order was scanned that no single machine is known for: the next scan is its machine. */
-  const [job, setJob] = useState<string | null>(null);
+  const userId = useAuth().session!.user.id;
+  // Back here = away from the machine: it is scanned again.
+  useEffect(() => scannedMachine.forget(), []);
   const tasks = useTasks();
   const work = can("shopfloor.output.record");
   const pinned = work ? (device.data?.assignedMachine ?? null) : null;
@@ -98,18 +100,15 @@ export function HandheldHome() {
     try {
       const f = await api.get<Found>(`/shopfloor/handheld/scan/${encodeURIComponent(code)}`);
       signal(true);
-      if (f.kind === "machine") navigate(`/hh/m/${f.id}${job ? `/wo/${encodeURIComponent(job)}` : ""}`);
-      else if (f.kind === "roll") navigate(`/hh/rolls?code=${encodeURIComponent(f.code)}`);
+      if (f.kind === "machine") {
+        scannedMachine.set(userId, f.id);
+        navigate(`/hh/m/${f.id}`);
+      } else if (f.kind === "roll") navigate(`/hh/rolls?code=${encodeURIComponent(f.code)}`);
       else if (f.kind === "iqc" || f.kind === "oqc") navigate(`/hh/qc/${f.kind}?insp=${f.id}`);
       else if (f.kind === "mrs" || f.kind === "epc") toMaterial(f.code);
-      else if (work && f.kind === "job") {
-        // Running: its machine. Not started: the machine of this handheld, else the one it is planned on.
-        const running = home.data?.work.find((w) => w.woNo === f.code);
-        const machine = running?.machineId ?? pinned?.id ?? f.machineId;
-        if (running) navigate(`/hh/m/${running.machineId}`);
-        else if (machine) navigate(`/hh/m/${machine}/wo/${encodeURIComponent(f.code)}`);
-        else setJob(f.code);
-      } else if (tasks.material.length) toMaterial(f.code);
+      // Its machine is scanned next, never taken from the plan or from this handheld.
+      else if (work && f.kind === "job") navigate(`/hh/job/${encodeURIComponent(f.code)}`);
+      else if (tasks.material.length) toMaterial(f.code);
       else if (can("qc.oqc.inspect")) navigate(`/hh/qc/oqc?do=offer&code=${encodeURIComponent(f.code)}`);
       else setError(`This account has nothing to do with ${f.code}.`);
     } catch (e) {
@@ -126,7 +125,7 @@ export function HandheldHome() {
   // One entry opens at once; more of them open their list.
   const mine = running.length + (pinned && !running.some((r) => r.machineId === pinned.id) ? 1 : 0);
   const buttons: HomeButton[] = [
-    ...(mine > 0 ? [{ key: "work", icon: Factory, label: "My work", sub: mine > 1 ? `${mine} machines` : (running[0]?.woNo ?? pinned?.code), to: mine > 1 ? "/hh/module/work" : `/hh/m/${running[0]?.machineId ?? pinned?.id}` }] : []),
+    ...(mine > 0 ? [{ key: "work", icon: Factory, label: "My work", sub: mine > 1 ? `${mine} machines` : (running[0]?.woNo ?? pinned?.code), to: "/hh/module/work" }] : []),
     ...(waiting.length > 0 ? [{ key: "waiting", icon: Bell, label: "Waiting for you", count: waiting.reduce((n, x) => n + x.n, 0), to: waiting.length > 1 ? "/hh/module/waiting" : waiting[0]!.to }] : []),
     ...(Object.keys(TITLES) as (keyof Groups)[])
       .filter((g) => tasks[g].length > 0)
@@ -142,19 +141,7 @@ export function HandheldHome() {
       ) : (
         what.length > 0 && (
           <div className="space-y-2">
-            {job && (
-              <Alert tone="info">
-                <div className="flex items-start justify-between gap-2">
-                  <p>
-                    <span className="font-semibold">{job}</span>: now scan the machine it runs on.
-                  </p>
-                  <button type="button" className="btn btn-ghost btn-circle -m-2" aria-label="Forget this Job Order" onClick={() => setJob(null)}>
-                    <X className="size-5" />
-                  </button>
-                </div>
-              </Alert>
-            )}
-            <ScanBox label={job ? "Scan the machine" : `Scan a ${what.length > 1 ? `${what.slice(0, -1).join(", ")} or ${what[what.length - 1]}` : what[0]}`} placeholder="Scan or type a code" onScan={(c) => void scan(c)} busy={busy} />
+            <ScanBox label={`Scan a ${what.length > 1 ? `${what.slice(0, -1).join(", ")} or ${what[what.length - 1]}` : what[0]}`} placeholder="Scan a barcode" onScan={(c) => void scan(c)} busy={busy} />
             {error && <Alert tone="danger">{error}</Alert>}
           </div>
         )
@@ -249,23 +236,42 @@ function MyWork({ onBack }: { onBack: () => void }) {
   const device = useDevice();
   const pinned = can("shopfloor.output.record") ? device.data?.assignedMachine : null;
   const running = home.data?.work ?? [];
+  const userId = useAuth().session!.user.id;
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const scan = async (code: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const m = await findMachine(code);
+      signal(true);
+      scannedMachine.set(userId, m.id);
+      navigate(`/hh/m/${m.id}`);
+    } catch (e) {
+      signal(false);
+      setError(scanError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
   if (home.isPending || device.isPending) return <Loading />;
   return (
     <div className="space-y-4">
       <ScreenTitle icon={Factory} title="My work" onBack={onBack} />
+      {can("shopfloor.output.record") && <ScanBox label="Scan the machine to open its job" placeholder="Machine code" onScan={(c) => void scan(c)} busy={busy} />}
+      {error && <Alert tone="danger">{error}</Alert>}
       {home.error && !home.data && <ErrorPanel message="Running work could not be loaded." onRetry={() => void home.refetch()} />}
       <div className="space-y-2">
         {running.map((r) => (
-          <RowButton
+          <RowInfo
             key={r.machineId}
             icon={Factory}
-            title={r.woNo}
-            sub={`${r.process} on ${r.machine}, ${formatQty(r.good)} ${r.uom} good`}
+            title={r.machine}
+            sub={`${r.woNo}, ${r.process}, ${formatQty(r.good)} ${r.uom} good`}
             aside={r.stopped && <Badge tone="warning">Stopped</Badge>}
-            onClick={() => navigate(`/hh/m/${r.machineId}`)}
           />
         ))}
-        {pinned && !running.some((r) => r.machineId === pinned.id) && <RowButton icon={Factory} title={pinned.code} sub={`${pinned.name}, the machine of this handheld`} onClick={() => navigate(`/hh/m/${pinned.id}`)} />}
+        {pinned && !running.some((r) => r.machineId === pinned.id) && <RowInfo icon={Factory} title={pinned.code} sub={`${pinned.name}, the machine of this handheld`} />}
         {home.data && !running.length && !pinned && <Alert tone="info">You have no running work.</Alert>}
       </div>
     </div>

@@ -2,17 +2,19 @@ import { Router } from "express";
 import { z } from "zod";
 import type { Deps } from "../../deps";
 import { errors } from "../../lib/errors";
-import { ok, params } from "../../lib/http";
+import { body, idParam, ok, params } from "../../lib/http";
 import { q } from "../../lib/qty";
-import { requirePermission } from "../../middleware/auth";
+import { requireAnyPermission, requirePermission } from "../../middleware/auth";
 import { hasPermission, requireUser } from "../../middleware/context";
 import { plannedMachines } from "./machine-lock";
+import { recordAudit } from "../audit/audit.service";
 import { openStops } from "./downtime.service";
+import { idempotent } from "./session.service";
 
 /**
  * Handheld start screen: one scan field for every barcode, the caller's
- * running work and what waits for them. It only finds records; every action
- * keeps its own route, rules and permission.
+ * running work and what waits for them. It finds records and keeps what was
+ * typed instead of scanned; every action keeps its own route, rules and permission.
  */
 const HANDHELD = requirePermission("shopfloor.handheld");
 const MATERIAL = ["planning.mrs.issue", "shopfloor.material.issue", "planning.mrs.additional", "shopfloor.mrs.return", "shopfloor.mrs.reject", "shopfloor.scrap.record"];
@@ -72,6 +74,52 @@ export function handheldRoutes(deps: Deps) {
       return void res.json(ok({ kind: type, id: insp.id, code: insp.inspNo }));
     }
     throw errors.notFound(`"${code}"`);
+  });
+
+  /**
+   * What was scanned on one unit of an MRS line's material: its EPC, or its lot / roll no.
+   * Refuses the barcode of something else, so it can never be saved as a lot by mistake.
+   * Whether the lot may be issued stays with `checkIssueLot()`.
+   */
+  r.get("/lines/:id/unit/:code", HANDHELD, requireAnyPermission(...MATERIAL), async (req, res) => {
+    const { id, code } = params(req, idParam.extend({ code: z.string().trim().min(1).max(60) }));
+    const line = await db.mrsLine.findUnique({ where: { id }, select: { materialId: true, materialCode: true } });
+    if (!line) throw errors.notFound("Material line");
+    const wrong = (message: string) => errors.rule("NOT_A_UNIT", message);
+    const epc = await db.epcTag.findUnique({ where: { epcNo: code }, select: { epcNo: true } });
+    if (epc) return void res.json(ok({ kind: "epc", code: epc.epcNo }));
+    const material = await db.material.findUnique({ where: { code }, select: { id: true, code: true } });
+    if (material) throw wrong(material.id === line.materialId ? `${material.code} is the Material Code. Now scan the EPC or lot no. on the unit itself.` : `${material.code} is another material. This is ${line.materialCode}.`);
+    const others = await Promise.all([
+      db.machine.findUnique({ where: { code }, select: { id: true } }).then((x) => x && "a machine"),
+      db.workOrder.findUnique({ where: { woNo: code }, select: { id: true } }).then((x) => x && "a Job Order"),
+      db.materialRequisition.findUnique({ where: { mrsNo: code }, select: { id: true } }).then((x) => x && "an MRS"),
+      db.productionRoll.findUnique({ where: { rollNo: code }, select: { id: true } }).then((x) => x && "a finished roll"),
+      db.qcInspection.findUnique({ where: { inspNo: code }, select: { id: true } }).then((x) => x && "an inspection"),
+    ]);
+    const other = others.find(Boolean);
+    if (other) throw wrong(`${code} is ${other}, not a lot of ${line.materialCode}.`);
+    const lots = await db.qcInspection.findMany({ where: { type: "IQC", lotRef: code, materialId: { not: null } }, select: { materialId: true, material: { select: { code: true } } } });
+    if (lots.length && !lots.some((l) => l.materialId === line.materialId)) throw wrong(`Lot ${code} was received as ${lots[0]!.material!.code}, not ${line.materialCode}.`);
+    res.json(ok({ kind: "lot", code }));
+  });
+
+  /** A code keyed in because its label can't be scanned: kept in the audit trail with the reason. */
+  r.post("/typed", HANDHELD, async (req, res) => {
+    const input = body(
+      req,
+      z.object({
+        field: z.string().trim().min(1).max(120),
+        code: z.string().trim().min(1, "Type the code").max(60),
+        reason: z.string().trim().min(1, "Give the reason it can't be scanned").max(300),
+        clientTxnId: z.string().trim().min(8, "Missing transaction id").max(64),
+      }),
+    );
+    const result = await idempotent(db, { user: requireUser(req), ctx: req.ctx }, input.clientTxnId, "CODE_TYPED", async (tx) => {
+      await recordAudit(tx, req.ctx, { module: "shopfloor", action: "CODE_TYPED", entityType: "handheld_entry", recordRef: input.code.toUpperCase(), next: { field: input.field, code: input.code.toUpperCase() }, remarks: input.reason });
+      return { code: input.code };
+    });
+    res.status(result.replayed ? 200 : 201).json(ok(result));
   });
 
   /** The caller's running jobs and what waits for them (only what they may act on). */

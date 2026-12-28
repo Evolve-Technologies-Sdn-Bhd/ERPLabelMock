@@ -88,6 +88,7 @@ const HandheldIqc = lazyNamed(() => import("@/modules/handheld/handheld-quality"
 const HandheldOqc = lazyNamed(() => import("@/modules/handheld/handheld-quality"), "HandheldOqc");
 const HandheldMachine = lazyNamed(handheld, "HandheldMachine");
 const HandheldWorkOrder = lazyNamed(handheld, "HandheldWorkOrder");
+const HandheldJob = lazyNamed(() => import("@/modules/handheld/handheld-job"), "HandheldJob");
 const HandheldChangeMachine = lazyNamed(handheld, "HandheldChangeMachine");
 const HandheldChanges = lazyNamed(() => import("@/modules/handheld/handheld-changes"), "HandheldChanges");
 const HandheldRolls = lazyNamed(() => import("@/modules/handheld/handheld-floor"), "HandheldRolls");
@@ -287,7 +288,8 @@ function OldOutputTabs({ children }: { children: ReactNode }) {
   const next = new URLSearchParams(useLocation().search);
   const page = OLD_OUTPUT_TABS[next.get("tab") ?? ""];
   if (!page) return children;
-  next.delete("tab");
+  // Stops are a tab of Machine Downtime again.
+  if (next.get("tab") !== "stops") next.delete("tab");
   return <Navigate to={{ pathname: `/shopfloor/${page}`, search: next.toString() }} replace />;
 }
 
@@ -366,6 +368,7 @@ export const router = createBrowserRouter([
               { path: "changes", element: <HandheldChanges /> },
               { path: "rolls", element: <HandheldRolls /> },
               { path: "handover", element: <HandheldHandover /> },
+              { path: "job/:woNo", element: <HandheldJob /> },
               { path: "m/:machineId", element: <HandheldMachine /> },
               { path: "m/:machineId/wo/:woNo", element: <HandheldWorkOrder /> },
               { path: "m/:machineId/change/:woProcessId", element: <HandheldChangeMachine /> },

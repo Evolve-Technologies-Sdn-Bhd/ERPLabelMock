@@ -5,7 +5,7 @@ import { StatusBadge } from "@/components/status";
 import { Badge, Button, Card } from "@/components/ui";
 import type { SystemFlow } from "@/config/user-flows";
 import { api, qs } from "@/lib/api";
-import { formatDateTime, formatQty } from "@/lib/utils";
+import { formatDate, formatDateTime, formatQty } from "@/lib/utils";
 import { useAuth } from "@/stores/auth";
 import { StopForm, StopNotice } from "@/modules/handheld/forms";
 import type { WoView } from "@/modules/planning/api";
@@ -307,7 +307,7 @@ export function DeviationFlow({ flow }: { flow: SystemFlow }) {
             </FlowEnd>
           ) : d.data.status === "APPROVED" ? (
             <FlowEnd flow={flow} title={`${d.data.devNo} is approved`} actions={<Button onClick={reset}>Another deviation</Button>}>
-              {d.data.validUntil ? `Valid until ${d.data.validUntil}. ` : ""}On a failed OQC lot{d.data.workOrder ? ` of ${d.data.workOrder.woNo}` : ""}, choose it in the use-as-is disposition.
+              {d.data.validUntil ? `Valid until ${formatDate(d.data.validUntil)}. ` : ""}On a failed OQC lot{d.data.workOrder ? ` of ${d.data.workOrder.woNo}` : ""}, choose it in the use-as-is disposition.
             </FlowEnd>
           ) : (
             <Card title={`${d.data.devNo} waits for QC`}>

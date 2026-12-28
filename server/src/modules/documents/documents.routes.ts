@@ -18,7 +18,7 @@ import { code, statusSchema, text } from "../masterdata/fields";
  * printed is stored. Every signed-in user can read templates (to print);
  * maintaining them needs system.documents.manage.
  */
-export const DOCUMENT_TYPES = ["PJO", "JOB_ORDER", "MRS", "MASTER_CARD", "IQC_REPORT", "OQC_REPORT"] as const;
+export const DOCUMENT_TYPES = ["PJO", "JOB_ORDER", "MRS", "MRS_PICK_LIST", "MASTER_CARD", "IQC_REPORT", "OQC_REPORT"] as const;
 const MANAGE = requirePermission("system.documents.manage");
 const str = (max: number) => z.string().trim().max(max);
 

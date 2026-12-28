@@ -3,7 +3,7 @@
  * its built-in default layout. End users change the layout in Document
  * Templates (System); the server stores only the layout, never a printed copy.
  */
-export type DocType = "PJO" | "JOB_ORDER" | "MRS" | "MASTER_CARD" | "IQC_REPORT" | "OQC_REPORT";
+export type DocType = "PJO" | "JOB_ORDER" | "MRS" | "MRS_PICK_LIST" | "MASTER_CARD" | "IQC_REPORT" | "OQC_REPORT";
 export type Accent = "primary" | "neutral" | "success" | "warning" | "danger" | "info";
 
 export interface DocLayout {
@@ -146,6 +146,47 @@ export const DOC_TYPES: DocTypeDef[] = [
     ],
     signatures: ["Requested by", "Issued by (store)", "Received by"],
     barcode: true,
+    formal: true,
+  },
+  {
+    type: "MRS_PICK_LIST",
+    label: "Material Pick List",
+    title: "MATERIAL PICK LIST",
+    hint: "One list for the store from every MRS in the filtered list: the total to pick per material, then the MRS and Job Order each quantity is for.",
+    sections: [
+      { key: "details", label: "What is on the list", kind: "lines", untitled: true },
+      {
+        key: "totals",
+        label: "Total to pick",
+        kind: "table",
+        columns: [
+          { ...col("no", "No.", "center"), weight: 8 },
+          { ...col("materialCode", "Material Code"), weight: 28 },
+          { ...col("description", "Description"), weight: 46 },
+          { ...col("uom", "UOM"), weight: 12 },
+          { ...col("toPick", "To pick", "right"), weight: 20 },
+          { ...col("later", "Not to issue yet", "right"), weight: 20 },
+          { ...col("lots", "Booked lots"), weight: 38 },
+          { ...col("picked", "Picked", undefined, true), weight: 18 },
+        ],
+      },
+      {
+        key: "lines",
+        label: "By MRS and Job Order",
+        kind: "table",
+        columns: [
+          { ...col("materialCode", "Material Code"), weight: 27 },
+          { ...col("mrsNo", "MRS No."), weight: 28 },
+          { ...col("jobNo", "Job Order"), weight: 28 },
+          { ...col("partCode", "Part Code"), weight: 23 },
+          { ...col("requiredDate", "Required"), weight: 20 },
+          { ...col("uom", "UOM"), weight: 12 },
+          { ...col("toPick", "To pick", "right"), weight: 18 },
+          { ...col("lots", "Booked lots"), weight: 34 },
+        ],
+      },
+    ],
+    signatures: ["Picked by", "Checked by"],
     formal: true,
   },
   {

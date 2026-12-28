@@ -35,7 +35,7 @@ export function MaterialRequestListPage() {
       cell: (x) => (
         <div>
           <p className="whitespace-nowrap">{x.pjoNo}</p>
-          <p className="text-xs text-muted">{x.partCode}</p>
+          <p className="text-xs text-muted">{x.partCode}{x.draftOrder && ", not released yet"}</p>
         </div>
       ),
     },
@@ -47,7 +47,7 @@ export function MaterialRequestListPage() {
   ];
   return (
     <>
-      <PageHeader title="Material request" description="What the MES asks for when a Production Job Order is released. Check the stock, book it, and raise a purchase request for what is short." crumbs={[{ label: "WMS" }, { label: "Material request" }]} />
+      <PageHeader title="Material request" description="What the MES asks for as soon as a Production Job Order is drafted. Material is issued after the planner releases it. Check the stock, book it, and raise a purchase request for what is short." crumbs={[{ label: "WMS" }, { label: "Material request" }]} />
       <DemoNote>This window stands in for the WMS module. The records and their status are real.</DemoNote>
       <DataTable
         columns={columns}
@@ -70,7 +70,7 @@ export function MaterialRequestListPage() {
             </Select>
           </>
         }
-        empty={<p className="px-4 py-12 text-center text-sm text-muted">{get("q") || get("status") ? "No requests match your filters." : "No material requested yet. A request comes in when the planner releases a Production Job Order."}</p>}
+        empty={<p className="px-4 py-12 text-center text-sm text-muted">{get("q") || get("status") ? "No requests match your filters." : "No material requested yet. A request comes in when a Production Job Order is made."}</p>}
       />
     </>
   );
@@ -119,7 +119,7 @@ export function MaterialRequestDetailPage() {
       <Card title="Request" className="mb-4">
         <dl className="grid gap-x-4 gap-y-1.5 text-sm sm:grid-cols-[10rem_1fr]">
           <Info label="Material status"><StatusBadge kind="wms" value={x.wmsStatus} /></Info>
-          <Info label="Production Job Order">{can("planning.pjo.view") ? <Link to={`/planning/production-job-order/${x.pjo.id}`} className="text-primary hover:underline">{x.pjo.pjoNo}</Link> : x.pjo.pjoNo}</Info>
+          <Info label="Production Job Order">{can("planning.pjo.view") ? <Link to={`/planning/production-job-order/${x.pjo.id}`} className="text-primary hover:underline">{x.pjo.pjoNo}</Link> : x.pjo.pjoNo} {x.draftOrder && <span className="text-muted">(not released yet)</span>}</Info>
           <Info label="MRS">{can("planning.mrs.view") ? <Link to={`/planning/material-requisition-sheet/${x.id}`} className="text-primary hover:underline">{x.mrsNo}</Link> : x.mrsNo} <StatusBadge kind="mrs" value={x.status} /></Info>
           <Info label="Order required">{formatDate(x.pjo.requiredDate)}</Info>
           <Info label="Priority"><StatusBadge kind="priority" value={x.priority} /></Info>

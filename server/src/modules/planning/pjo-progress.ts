@@ -49,7 +49,11 @@ export const MATERIAL_ORDER = ["REQUESTED", "SHORT", "WAITING", "READY"] as cons
 export const MATERIAL_FILTERS = [...MATERIAL_ORDER, "NONE"] as const;
 /** Orders by the material status they show; NONE = no status shown. */
 export function materialWhere(m: (typeof MATERIAL_FILTERS)[number]): Prisma.ProductionJobOrderWhereInput {
-  const has = (list: readonly (typeof MATERIAL_ORDER)[number][]): Prisma.ProductionJobOrderWhereInput => ({ workOrders: { some: { requisitions: { some: { status: { not: "CANCELLED" }, wmsStatus: { in: [...list] } } } } } });
+  const has = (list: readonly (typeof MATERIAL_ORDER)[number][]): Prisma.ProductionJobOrderWhereInput => {
+    const some = { some: { status: { not: "CANCELLED" }, wmsStatus: { in: [...list] } } } satisfies Prisma.ProductionJobOrderWhereInput["requisitions"];
+    // A draft has its MRS on the order itself.
+    return { OR: [{ requisitions: some }, { workOrders: { some: { requisitions: some } } }] };
+  };
   if (m === "NONE") return { NOT: has(MATERIAL_ORDER) };
   return { AND: [has([m])], NOT: has(MATERIAL_ORDER.slice(0, MATERIAL_ORDER.indexOf(m))) };
 }

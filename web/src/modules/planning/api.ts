@@ -95,6 +95,8 @@ export interface SampleLink {
 export interface PjoStep {
   seq: number;
   process: string;
+  /** Machine category of the Master Card; none on the card = those that can do the process. */
+  categories: { code: string; name: string }[];
   available: { id: string; code: string; name: string; status: MachineStatus; hasSpeed: boolean }[];
   assigned: { id: string; code: string; name: string; status: MachineStatus }[];
   /** Chosen by the planner, not by the estimate. */
@@ -102,6 +104,21 @@ export interface PjoStep {
   /** Confirmed at release: a plan does not move it. */
   locked: boolean;
 }
+/** Asked when a draft is released: its material now, and when it would run. */
+export interface ReleaseCheck {
+  material: {
+    ready: boolean;
+    mrs: { id: string; mrsNo: string; wmsStatus: WmsStatus | null } | null;
+    /** need null = can't be worked out from the Master Card. */
+    lines: { materialCode: string; materialDescription: string; uom: string; need: string | null; available: string; short: string | null; onOrder: string; atIqc: string }[];
+  };
+  /** Starts or is due within 24 hours. */
+  soon: boolean;
+  startDates: { from: string; to: string };
+  estimate: { start: string | null; end: string | null; note: string | null; machines: { seq: number; machineId: string }[] };
+}
+export const useReleaseCheck = (id: string, startDate: string, enabled: boolean) =>
+  useQuery({ queryKey: ["planning", "release-check", id, startDate], queryFn: () => api.get<ReleaseCheck>(`/planning/production-job-orders/${id}/release-check${qs({ startDate })}`), enabled, staleTime: 0, placeholderData: (old) => old });
 export interface PjoRow {
   id: string;
   pjoNo: string;
@@ -172,6 +189,8 @@ export interface PjoDetail {
   machines: PjoStep[];
   estimate: { start: string | null; end: string | null; note: string | null; at: string | null };
   plan: { runNo: string; start: string; end: string } | null;
+  /** Chosen at release: no plan starts it before this day. */
+  startDate: string | null;
   /** `notRequested` = materials of a released order that no MRS asks for. */
   material: { waiting: string | null; mrs: { id: string; mrsNo: string; status: string; wmsStatus: WmsStatus | null }[]; notRequested: string[] };
   masterCard: { productCode: string; revisionNo: number; newerAvailable: boolean } | null;
@@ -224,7 +243,7 @@ export interface ProductionSheet {
     quantity: string;
     productionDate: string | null;
     remarks: string | null;
-    steps: { seq: number; process: string; machines: string[] }[];
+    steps: { seq: number; process: string; category: string; machines: string[] }[];
     materials: { materialCode: string; description: string; uom: string; required: string | null }[];
   }[];
 }

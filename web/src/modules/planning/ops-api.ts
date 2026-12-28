@@ -36,7 +36,8 @@ export interface MrsRow {
   status: MrsStatus;
   /** null = not sent to the WMS. */
   wmsStatus: WmsStatus | null;
-  workOrder: { id: string; woNo: string; status: WoStatus };
+  /** null = its order is a draft: nothing can be issued yet. */
+  workOrder: { id: string; woNo: string; status: WoStatus } | null;
   pjoNo: string;
   fatherCode: string;
   lineCount: number;
@@ -75,8 +76,9 @@ export interface MrsDetail {
   createdAt: string;
   createdBy: string | null;
   closedAt: string | null;
-  workOrder: { id: string; woNo: string; status: WoStatus; holdReason: string | null; quantity: string; uom: string; processes: { id: string; seq: number; name: string }[] };
-  pjo: { id: string; pjoNo: string; status: PjoStatus; fatherCode: string; labelDescription: string; componentRevision: number | null };
+  /** null = its order is a draft: nothing can be issued yet. */
+  workOrder: { id: string; woNo: string; status: WoStatus; holdReason: string | null; quantity: string; uom: string; processes: { id: string; seq: number; name: string }[] } | null;
+  pjo: { id: string; pjoNo: string; status: PjoStatus; orderQty: string; uom: string; fatherCode: string; labelDescription: string; componentRevision: number | null };
   lines: MrsLineView[];
   transactions: MovementRow[];
 }

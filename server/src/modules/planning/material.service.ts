@@ -1,11 +1,11 @@
-import { Prisma, type MaterialTxnType, type MrsLine, type QcStatus, type ReasonCategory } from "../../generated/prisma/client";
+import { Prisma, type MaterialTxnType, type MrsLine, type ProductionJobOrder, type QcStatus, type ReasonCategory } from "../../generated/prisma/client";
 import { errors } from "../../lib/errors";
 import { nextNumber } from "../../lib/numbering";
 import type { DbOrTx, Tx } from "../../lib/prisma";
 import { D, maxQ, q, ZERO } from "../../lib/qty";
 import { recordAudit } from "../audit/audit.service";
 import { cardRequirement } from "../bom/product.service";
-import { moveStock, releaseMrs, sendToWms } from "../wms/stock.service";
+import { moveStock, mrsCoverage, releaseMrs, requestChanged, sendToWms } from "../wms/stock.service";
 import { applyEpc, epcForMovement } from "./epc.service";
 import type { Actor } from "./orders.service";
 
@@ -159,46 +159,122 @@ export async function createMrs(tx: Tx, a: Actor, input: MrsInput, now: Date) {
     seen.add(l.sonCodeId);
   });
   const needOf = new Map((await requirementOf(tx, wo))?.lines.map((l) => [l.sonCode, l]) ?? []);
-  const mrsNo = await nextNumber(tx, "MRS", now);
-  const mrs = await tx.materialRequisition.create({
-    data: {
-      mrsNo,
-      workOrderId: wo.id,
-      remarks: input.remarks ?? null,
-      createdById: a.user.id,
-      updatedById: a.user.id,
-      lines: {
-        create: input.lines.map((l, i) => {
-          const b = bySon.get(l.sonCodeId)!;
-          const n = needOf.get(b.sonCode.sonCode);
-          return {
-            lineNo: i + 1,
-            sonCodeId: b.sonCodeId,
-            materialId: b.materialId,
-            materialCode: b.materialCode,
-            materialDescription: b.materialDescription,
-            uom: b.uom ?? b.material.uom,
-            requestedQty: D(l.requestedQty),
-            ...(n?.total ? { calcNetQty: n.net, calcSetupQty: n.setup, calcRunningQty: n.running } : {}),
-          };
-        }),
-      },
-    },
-  });
-  await audit(tx, a, "MRS_CREATED", "material_requisition", mrs.id, mrsNo, {
-    next: { woNo: wo.woNo, lines: input.lines.map((l) => ({ sonCode: bySon.get(l.sonCodeId)!.materialCode, requested: q(l.requestedQty) })) },
+  const lines = input.lines.map((l) => {
+    const b = bySon.get(l.sonCodeId)!;
+    return needLine(b, needOf.get(b.sonCode.sonCode), D(l.requestedQty));
   });
   // One job per order: the WMS gets the request at once. Orders split into Job Orders send it by hand.
-  if (!wo.pjo.splitJobs) await sendToWms(tx, a, mrs, now);
+  return insertMrs(tx, a, { workOrderId: wo.id }, wo.woNo, lines, input.remarks ?? null, !wo.pjo.splitJobs, now);
+}
+
+type BomLine = Prisma.BomComponentLineGetPayload<{ include: { material: true; sonCode: { select: { sonCode: true } } } }>;
+type Need = NonNullable<Awaited<ReturnType<typeof cardRequirement>>>["lines"][number];
+const needLine = (b: BomLine, n: Need | undefined, requestedQty: Prisma.Decimal) => ({
+  sonCodeId: b.sonCodeId,
+  materialId: b.materialId,
+  materialCode: b.materialCode,
+  materialDescription: b.materialDescription,
+  uom: b.uom ?? b.material.uom,
+  requestedQty,
+  ...(n?.total ? { calcNetQty: n.net, calcSetupQty: n.setup, calcRunningQty: n.running } : {}),
+});
+
+async function insertMrs(tx: Tx, a: Actor, of: { workOrderId: string } | { pjoId: string }, orderNo: string, lines: ReturnType<typeof needLine>[], remarks: string | null, send: boolean, now: Date) {
+  const mrsNo = await nextNumber(tx, "MRS", now);
+  const mrs = await tx.materialRequisition.create({
+    data: { mrsNo, ...of, remarks, createdById: a.user.id, updatedById: a.user.id, lines: { create: lines.map((l, i) => ({ lineNo: i + 1, ...l })) } },
+  });
+  await audit(tx, a, "MRS_CREATED", "material_requisition", mrs.id, mrsNo, {
+    next: { ["workOrderId" in of ? "woNo" : "pjoNo"]: orderNo, lines: lines.map((l) => ({ sonCode: l.materialCode, requested: q(l.requestedQty) })) },
+  });
+  if (send) await sendToWms(tx, a, mrs, now);
   return mrs;
 }
 
-/** The MRS of an order that is not split, made at its release from what the Master Card works out. */
+/** The MRS of a sample's Job Order, from what the Master Card works out. */
 export async function autoMrs(tx: Tx, a: Actor, workOrderId: string, remarks: string, now: Date) {
   const tpl = await mrsTemplate(tx, workOrderId);
-  // A line that can't be worked out is left for the planner; the order's page names it.
   const lines = tpl.lines.filter((l) => l.suggestedQty && Number(l.suggestedQty) > 0).map((l) => ({ sonCodeId: l.sonCodeId, requestedQty: l.suggestedQty! }));
   return lines.length ? createMrs(tx, a, { workOrderId, remarks, lines }, now) : null;
+}
+
+// ----- Material of an order before its release (user request 2026-12-28) -----
+
+type OrderForNeed = Pick<ProductionJobOrder, "id" | "componentRevisionId" | "masterCardRevisionId" | "orderQty" | "uom">;
+
+/** What the whole order needs by its Master Card, rounded up to the unit; qty null = the card lacks the data. */
+async function orderNeed(db: DbOrTx, o: OrderForNeed) {
+  if (!o.componentRevisionId) return [];
+  const [bom, need, units] = await Promise.all([
+    db.bomComponentLine.findMany({ where: { revisionId: o.componentRevisionId }, orderBy: { lineNo: "asc" }, include: { material: true, sonCode: { select: { sonCode: true } } } }),
+    o.masterCardRevisionId ? cardRequirement(db, o.masterCardRevisionId, { qty: o.orderQty, uom: o.uom }) : null,
+    db.unitOfMeasure.findMany({ select: { code: true, decimals: true } }),
+  ]);
+  const needOf = new Map(need?.lines.map((l) => [l.sonCode, l]));
+  const decimals = new Map(units.map((u) => [u.code, u.decimals]));
+  return bom.map((b) => {
+    const n = needOf.get(b.sonCode.sonCode);
+    return { bom: b, need: n, qty: n?.total ? roundUp(D(n.total), decimals.get(b.uom ?? b.material.uom)) : null };
+  });
+}
+
+/**
+ * The MRS of an order that is one job: made with the draft, so the store and
+ * purchasing can start, and kept equal to what the order needs until the
+ * release. Other materials (another label or Master Card) = a new MRS. A line
+ * that can't be worked out is left for the planner; the order's page names it.
+ */
+export async function syncOrderMrs(tx: Tx, a: Actor, pjo: OrderForNeed & Pick<ProductionJobOrder, "pjoNo" | "kind" | "splitJobs">, now: Date) {
+  if (pjo.splitJobs || pjo.kind === "SAMPLE") return;
+  const lines = (await orderNeed(tx, pjo)).flatMap((l) => (l.qty?.greaterThan(0) ? [needLine(l.bom, l.need, l.qty)] : []));
+  const live = await tx.materialRequisition.findFirst({ where: { pjoId: pjo.id, workOrderId: null, status: "OPEN" }, include: { lines: true } });
+  if (live) {
+    const key = (l: { sonCodeId: string | null; materialId: string; uom: string }) => `${l.sonCodeId}|${l.materialId}|${l.uom}`;
+    const own = new Map(live.lines.map((l) => [key(l), l]));
+    if (own.size === lines.length && lines.every((l) => own.has(key(l)))) {
+      const changed = lines.filter((l) => !D(own.get(key(l))!.requestedQty).equals(l.requestedQty));
+      if (!changed.length) return;
+      for (const l of changed) await tx.mrsLine.update({ where: { id: own.get(key(l))!.id }, data: { requestedQty: l.requestedQty, calcNetQty: l.calcNetQty, calcSetupQty: l.calcSetupQty, calcRunningQty: l.calcRunningQty } });
+      const view = (of: (l: (typeof changed)[number]) => Prisma.Decimal) => changed.map((l) => ({ material: l.materialCode, requested: q(of(l)) }));
+      await audit(tx, a, "MRS_QUANTITY_CHANGED", "material_requisition", live.id, live.mrsNo, { previous: view((l) => own.get(key(l))!.requestedQty), next: view((l) => l.requestedQty), remarks: `${pjo.pjoNo} changed` });
+      await requestChanged(tx, a, live.id, now);
+      return;
+    }
+    await cancelMrs(tx, a, live.id, `${pjo.pjoNo} needs other material`, now);
+  }
+  if (lines.length) await insertMrs(tx, a, { pjoId: pjo.id }, pjo.pjoNo, lines, `Made with ${pjo.pjoNo}`, true, now);
+}
+
+/** Is the material of a draft order there now: booked for it or free at the WMS (the same material on two lines is counted once). */
+export async function orderMaterial(db: DbOrTx, pjo: OrderForNeed) {
+  const need = await orderNeed(db, pjo);
+  const mrs = await db.materialRequisition.findFirst({ where: { pjoId: pjo.id, workOrderId: null, status: "OPEN" }, select: { id: true, mrsNo: true, wmsStatus: true } });
+  const coverage = mrs ? await mrsCoverage(db, mrs.id) : [];
+  const lots = await db.demoStockLot.findMany({ where: { status: "AVAILABLE", onHandQty: { gt: 0 }, materialId: { in: need.map((l) => l.bom.materialId) } }, select: { materialId: true, uom: true, onHandQty: true, bookedQty: true } });
+  const key = (l: { materialId: string; uom: string }) => `${l.materialId}|${l.uom}`;
+  const pool = new Map<string, Prisma.Decimal>();
+  const add = (k: string, v: Prisma.Decimal) => pool.set(k, (pool.get(k) ?? ZERO).plus(v));
+  for (const l of lots) add(key(l), D(l.onHandQty).minus(l.bookedQty));
+  for (const l of coverage) add(key(l), l.booked);
+  const lines = need.map(({ bom: b, qty }) => {
+    const uom = b.uom ?? b.material.uom;
+    const k = key({ materialId: b.materialId, uom });
+    const have = pool.get(k) ?? ZERO;
+    if (qty) pool.set(k, maxQ(have.minus(qty), ZERO));
+    const coming = coverage.filter((c) => key(c) === k);
+    return {
+      materialCode: b.materialCode,
+      materialDescription: b.materialDescription,
+      uom,
+      /** null = can't be worked out from the Master Card. */
+      need: qty && q(qty),
+      available: q(qty && have.greaterThan(qty) ? qty : have),
+      short: qty && q(maxQ(qty.minus(have), ZERO)),
+      onOrder: q(coming.reduce((s, c) => s.plus(c.onOrder), ZERO)),
+      atIqc: q(coming.reduce((s, c) => s.plus(c.atIqc), ZERO)),
+    };
+  });
+  return { mrs, lines, ready: lines.every((l) => !l.short || Number(l.short) === 0) };
 }
 
 /** An MRS that was not sent to the WMS when it was made. */
@@ -212,7 +288,7 @@ export async function requestFromWms(tx: Tx, a: Actor, id: string, now: Date) {
 
 async function lockMrs(tx: Tx, id: string) {
   await tx.$queryRaw`SELECT id FROM material_requisitions WHERE id = ${id} FOR UPDATE`;
-  const mrs = await tx.materialRequisition.findUnique({ where: { id }, include: { workOrder: { include: { pjo: true } } } });
+  const mrs = await tx.materialRequisition.findUnique({ where: { id }, include: { workOrder: { include: { pjo: true } }, pjo: { select: { pjoNo: true } } } });
   if (!mrs) throw errors.notFound("MRS");
   return mrs;
 }
@@ -250,6 +326,7 @@ export async function recordMovement(tx: Tx, a: Actor, type: MaterialTxnType, li
   const line = await tx.mrsLine.findUniqueOrThrow({ where: { id: lineId } });
   const qty = D(input.qty);
   const wo = mrs.workOrder;
+  if (!wo) throw errors.rule("PJO_NOT_RELEASED", `${mrs.pjo?.pjoNo} is not released yet. Material moves only after the planner released it.`);
   if (mrs.status === "CLOSED" || mrs.status === "CANCELLED") throw errors.rule("MRS_CLOSED", `${mrs.mrsNo} is ${mrs.status.toLowerCase()}. No more material can move on it.`);
   const { remainingToIssue, onHand } = lineBalances(line);
   const epc = await epcForMovement(tx, type, line, input);

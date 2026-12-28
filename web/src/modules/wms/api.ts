@@ -43,6 +43,8 @@ export interface RequestRow {
   mrsNo: string;
   status: MrsStatus;
   wmsStatus: WmsStatus;
+  /** The planner has not released the order yet. */
+  draftOrder: boolean;
   pjoNo: string;
   partCode: string;
   requiredDate: string | null;
@@ -56,6 +58,7 @@ export interface MaterialRequest extends WmsView {
   mrsNo: string;
   status: MrsStatus;
   wmsStatus: WmsStatus;
+  draftOrder: boolean;
   createdAt: string;
   pjo: { id: string; pjoNo: string; requiredDate: string | null };
   priority: Priority;

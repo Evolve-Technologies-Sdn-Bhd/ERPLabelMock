@@ -78,7 +78,7 @@ export function MovementDialog({ type, mrsId: initialMrs, lineId: initialLine, o
   const [mrsId, setMrsId] = useState<string | null>(initialMrs ?? null);
   const [lineId, setLineId] = useState<string | null>(initialLine ?? null);
   const [q, setQ] = useState("");
-  const pick = useMrsList({ page: 1, pageSize: 25, q, ...(type === "ISSUE" || type === "ADDITIONAL_ISSUE" ? {} : { withOnHand: "1" }) });
+  const pick = useMrsList({ page: 1, pageSize: 25, q, ...(type === "ISSUE" || type === "ADDITIONAL_ISSUE" ? { activeJob: "1" } : { withOnHand: "1" }) });
   const mrs = useMrs(mrsId);
   const reasonCategory = REASON_OF[type];
   const reasons = useQuery({ queryKey: ["planning", "reasons", reasonCategory, "ACTIVE"], queryFn: () => api.get<{ id: string; code: string; description: string }[]>(`/material/reasons${qs({ category: reasonCategory, status: "ACTIVE" })}`), enabled: !!reasonCategory });
@@ -153,7 +153,7 @@ export function MovementDialog({ type, mrsId: initialMrs, lineId: initialLine, o
                   <button key={m.id} type="button" onClick={() => setMrsId(m.id)} className="flex w-full flex-wrap items-center gap-2 rounded-md p-2 text-left text-sm hover:bg-surface-2">
                     <span className="font-medium">{m.mrsNo}</span>
                     <span className="text-muted">
-                      {m.workOrder.woNo} · {m.pjoNo}, {m.fatherCode}
+                      {m.workOrder?.woNo} · {m.pjoNo}, {m.fatherCode}
                     </span>
                     <span className="flex-1" />
                     <StatusBadge kind="mrs" value={m.status} />
@@ -169,7 +169,7 @@ export function MovementDialog({ type, mrsId: initialMrs, lineId: initialLine, o
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span className="font-medium">{mrs.data.mrsNo}</span>
               <span className="text-muted">
-                {mrs.data.workOrder.woNo} · {mrs.data.pjo.fatherCode}
+                {mrs.data.workOrder?.woNo ?? mrs.data.pjo.pjoNo} · {mrs.data.pjo.fatherCode}
               </span>
               <StatusBadge kind="mrs" value={mrs.data.status} />
               {!initialMrs && (
@@ -178,7 +178,7 @@ export function MovementDialog({ type, mrsId: initialMrs, lineId: initialLine, o
                 </button>
               )}
             </div>
-            {mrs.data.workOrder.status === "ON_HOLD" && (type === "ISSUE" || type === "ADDITIONAL_ISSUE") && (
+            {mrs.data.workOrder?.status === "ON_HOLD" && (type === "ISSUE" || type === "ADDITIONAL_ISSUE") && (
               <p className="rounded-md bg-danger-soft p-2 text-sm text-danger">Job Order on hold: {mrs.data.workOrder.holdReason}. Issue is refused until the hold is released.</p>
             )}
             {epc ? (
@@ -296,7 +296,7 @@ export function MovementDialog({ type, mrsId: initialMrs, lineId: initialLine, o
                       {(p) => (
                         <Select {...p} value={form.woProcessId} onChange={set("woProcessId")}>
                           <option value="">Not process-related</option>
-                          {mrs.data?.workOrder.processes.map((s) => (
+                          {mrs.data?.workOrder?.processes.map((s) => (
                             <option key={s.id} value={s.id}>
                               {s.seq}. {s.name}
                             </option>
@@ -504,7 +504,7 @@ export function MrsListPage() {
       header: "Job Order",
       cell: (m) => (
         <div>
-          <p className="whitespace-nowrap">{m.workOrder.woNo}</p>
+          <p className="whitespace-nowrap">{m.workOrder?.woNo ?? <span className="text-muted">Not released yet</span>}</p>
           <p className="text-xs text-muted">
             {m.pjoNo} · {m.fatherCode}
           </p>
@@ -521,7 +521,7 @@ export function MrsListPage() {
     <>
       <PageHeader
         title="Material Requisition Sheet"
-        description="Material each order needs. It is made and sent to the WMS when the order is released."
+        description="Material each order needs. It is made and sent to the WMS with the draft order; material is issued after the release."
         crumbs={[{ label: "Material" }, { label: "Material Requisition Sheet" }]}
         actions={can("planning.mrs.issue") && <Link to="/planning/material-requisition-sheet/issue"><Button variant="primary">Issue material</Button></Link>}
       />
@@ -587,14 +587,14 @@ export function MrsDetailPage() {
     <>
       <PageHeader
         title={m.mrsNo}
-        description={`Material for ${m.workOrder.woNo}, ${m.pjo.labelDescription} (${m.pjo.fatherCode})`}
+        description={`Material for ${m.workOrder?.woNo ?? m.pjo.pjoNo}, ${m.pjo.labelDescription} (${m.pjo.fatherCode})`}
         crumbs={[{ label: "Material" }, { label: "Material Requisition Sheet", to: "/planning/material-requisition-sheet" }, { label: m.mrsNo }]}
         actions={
           <>
             <PrintDocumentButton type="MRS" id={m.id} />
             {open && can("planning.mrs.issue") ? (
             <>
-              {m.lines.some((l) => Number(l.remainingToIssue) > 0) && (
+              {m.workOrder && m.lines.some((l) => Number(l.remainingToIssue) > 0) && (
                 <Link to={`/planning/material-requisition-sheet/issue?mrs=${m.id}`}>
                   <Button variant="primary">Issue material</Button>
                 </Link>
@@ -609,15 +609,16 @@ export function MrsDetailPage() {
       <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
         <StatusBadge kind="mrs" value={m.status} />
         {m.wmsStatus && open && <StatusBadge kind="wms" value={m.wmsStatus} />}
-        <Link to={`/planning/job-order/${m.workOrder.id}`} className="text-primary hover:underline">
-          {m.workOrder.woNo}
+        <Link to={m.workOrder ? `/planning/job-order/${m.workOrder.id}` : `/planning/production-job-order/${m.pjo.id}`} className="text-primary hover:underline">
+          {m.workOrder?.woNo ?? m.pjo.pjoNo}
         </Link>
-        <StatusBadge kind="wo" value={m.workOrder.status} />
+        {m.workOrder ? <StatusBadge kind="wo" value={m.workOrder.status} /> : <StatusBadge kind="pjo" value={m.pjo.status} />}
         <span className="text-muted">
-          {formatQty(m.workOrder.quantity)} {m.workOrder.uom}, {m.pjo.pjoNo}, BOM Rev {String(m.pjo.componentRevision ?? 0).padStart(2, "0")}
+          {formatQty(m.workOrder?.quantity ?? m.pjo.orderQty)} {m.workOrder?.uom ?? m.pjo.uom}, {m.pjo.pjoNo}, BOM Rev {String(m.pjo.componentRevision ?? 0).padStart(2, "0")}
         </span>
         <span className="text-muted">Created by {m.createdBy ?? "—"}, {formatDateTime(m.createdAt)}</span>
       </div>
+      {!m.workOrder && open && <p className="mb-4 rounded-md edge bg-info-soft p-3 text-sm text-info">{m.pjo.pjoNo} is still a draft. The WMS can book and buy this material already; it can be issued after the planner releases the order.</p>}
       {m.status === "CLOSED" && <p className="mb-4 rounded-md edge bg-info-soft p-3 text-sm text-info">Closed {formatDateTime(m.closedAt)} when the production order was completed. No more material can move on it.</p>}
       <Card title="Materials" className="mb-4">
         <Paged
@@ -632,7 +633,7 @@ export function MrsDetailPage() {
         <>
         <ul className="-my-2 divide-y divide-line sm:hidden">
           {shown.map((l) => {
-            const acts = types.filter((t) => can(MOVEMENT_PERMISSION[t]) && allowed(t, l, open));
+            const acts = types.filter((t) => can(MOVEMENT_PERMISSION[t]) && allowed(t, l, open && !!m.workOrder));
             return (
               <li key={l.id} className="py-3">
                 <p className="font-medium">{l.materialCode}</p>
@@ -712,7 +713,7 @@ export function MrsDetailPage() {
                   <td className="px-2 py-2">
                     <div className="flex flex-wrap justify-end gap-1">
                       {types
-                        .filter((t) => can(MOVEMENT_PERMISSION[t]) && allowed(t, l, open))
+                        .filter((t) => can(MOVEMENT_PERMISSION[t]) && allowed(t, l, open && !!m.workOrder))
                         .map((t) => (
                           <Button key={t} size="sm" onClick={() => setMove({ type: t, lineId: l.id })}>
                             {MOVEMENT_LABEL[t]}

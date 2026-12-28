@@ -166,9 +166,9 @@ describe("sales order", () => {
     expect([min(a.estimate.start), min(a.estimate.end)]).toEqual([0, 80]);
     expect(min(b.estimate.start)).toBe(80);
     expect(b.estimate.note).toBeNull();
-    // Nothing is planned or requested by an estimate.
+    // Nothing is planned by an estimate; the MRS of both drafts is made (user request 2026-12-28).
     expect(await t.db.scheduleRun.count()).toBe(0);
-    expect(await t.db.materialRequisition.count()).toBe(0);
+    expect(await t.db.materialRequisition.count()).toBe(2);
     expect((await sales.post(`/sales/orders/${id}/send`).expect(422)).body.code).toBe("NOTHING_TO_SEND");
     expect((await sales.put(`/sales/orders/${id}`, orderBody([{ bomId: bom.id, quantity: 1, deliveryDate: "2026-11-20" }])).expect(422)).body.code).toBe("SALES_ORDER_NOT_DRAFT");
   });
@@ -230,7 +230,7 @@ describe("sales order", () => {
     const bom = await readyLabel();
     const id = await newOrder([{ bomId: bom.id, quantity: 6000, deliveryDate: "2026-11-20" }]);
     const [first] = await send(id);
-    await planner.post(`/planning/production-job-orders/${first!.id}/release`).expect(200);
+    await planner.post(`/planning/production-job-orders/${first!.id}/release`, { materialReason: "Material follows" }).expect(200);
     expect((await sales.post(`/sales/orders/${id}/cancel`).expect(422)).body.code).toBe("PJO_RELEASED");
     await planner.post(`/planning/production-job-orders/${first!.id}/cancel`, { reason: "Wrong quantity" }).expect(200);
     const [again] = await send(id);
@@ -249,7 +249,7 @@ describe("one Production Job Order, one job", () => {
   it("release makes the one released job with the order's number and full quantity", async () => {
     const pjo = await draftPjo();
     expect((await admin.post("/planning/work-orders", { pjoId: pjo.id, quantity: 100, processIds: [print] }).expect(422)).body.code).toBe("PJO_NOT_SPLIT");
-    await planner.post(`/planning/production-job-orders/${pjo.id}/release`).expect(200);
+    await planner.post(`/planning/production-job-orders/${pjo.id}/release`, { materialReason: "Material follows" }).expect(200);
     const p = await pjoOf(pjo.id);
     expect(p.workOrders).toMatchObject([{ woNo: pjo.pjoNo, status: "RELEASED", quantity: "1000" }]);
     expect(p.estimate.start).not.toBeNull();
@@ -269,12 +269,12 @@ describe("one Production Job Order, one job", () => {
     expect((await pjoOf(id)).estimate).toMatchObject({ start: null, note: expect.stringContaining("no routine") });
     await planner.post(`/planning/production-job-orders/${id}/release`).expect(422);
     expect((await pjoOf(id)).status).toBe("DRAFT");
-    await planner.post(`/planning/production-job-orders/${id}/release`, { routineId }).expect(200);
+    await planner.post(`/planning/production-job-orders/${id}/release`, { routineId, materialReason: "Material follows" }).expect(200);
   });
 
   it("is finished in one go once every process is done", async () => {
     const pjo = await draftPjo();
-    await planner.post(`/planning/production-job-orders/${pjo.id}/release`).expect(200);
+    await planner.post(`/planning/production-job-orders/${pjo.id}/release`, { materialReason: "Material follows" }).expect(200);
     const released = await pjoOf(pjo.id);
     const woId = released.workOrders[0].id;
     // The MRS made at the release: booked by the demo WMS and issued.

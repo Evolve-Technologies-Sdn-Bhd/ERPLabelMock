@@ -172,7 +172,7 @@ const ALL_MODULES: NavModule[] = [
     icon: Warehouse,
     pages: [
       { id: "wms-dashboard", label: "Dashboard", path: "/wms", exact: true, permission: "wms.view", phase: 7, built: true, summary: "Material requests to act on, lots waiting for IQC and what suppliers still owe." },
-      { id: "material-request", label: "Material request", path: "/wms/material-request", permission: "wms.view", phase: 7, built: true, summary: "Demo: material the MES asks for at the release of an order; stock is checked and booked, and what is short goes on a purchase request." },
+      { id: "material-request", label: "Material request", path: "/wms/material-request", permission: "wms.view", phase: 7, built: true, summary: "Demo: material the MES asks for as soon as an order is drafted; stock is checked and booked, and what is short goes on a purchase request." },
       { id: "wms-stock", label: "Stock", path: "/wms/stock", permission: "wms.view", phase: 7, built: true, summary: "Demo: material per lot, what is booked and what is free." },
       { id: "finished-goods", label: "Finished goods", path: "/wms/finished-goods", permission: "wms.view", phase: 7, built: true, summary: "Demo: labelled cartons kept in stock, per OQC lot." },
       { id: "purchase-request", label: "Purchase request", path: "/wms/purchase-request", permission: "wms.view", phase: 7, built: true, summary: "Demo: material that was short, received into stock when the supplier delivers." },

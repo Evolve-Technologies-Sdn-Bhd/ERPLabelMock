@@ -30,7 +30,8 @@ export function ReportBreakdownDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <Dialog open onClose={onClose} title="Report breakdown" description="The machine is blocked until maintenance releases it. For a short stop, keep the job checked in and record a stop instead.">
-      <div className="space-y-4">
+      {/* Room for the list of machines, which opens inside the window. */}
+      <div className="min-h-80 space-y-4">
         {board.error ? (
           <ErrorState error={board.error} onRetry={() => void board.refetch()} />
         ) : (

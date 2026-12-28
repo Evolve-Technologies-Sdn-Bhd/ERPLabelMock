@@ -91,7 +91,7 @@ const requiredColumn: Column<PjoRow> = { key: "req", header: "Required", hideOnM
 
 /** One line per process: the machines its Master Card allows, and the one it is assigned to. */
 const MACHINE_COLUMNS: Column<PjoRow>[] = [
-  { key: "available", header: "Available machines", hideOnMobile: true, cell: (p) => <StepMachines steps={p.machines} show={(s) => s.available.map((m) => m.code).join(", ") || "None"} /> },
+  { key: "available", header: "Available machines", hideOnMobile: true, cell: (p) => <StepMachines steps={p.machines} show={(s) => <Available step={s} />} /> },
   { key: "assigned", header: "Assigned machine", hideOnMobile: true, cell: (p) => <StepMachines steps={p.machines} show={(s) => <Assigned step={s} />} /> },
 ];
 function StepMachines({ steps, show }: { steps: PjoStep[]; show: (s: PjoStep) => ReactNode }) {
@@ -102,6 +102,8 @@ function StepMachines({ steps, show }: { steps: PjoStep[]; show: (s: PjoStep) =>
     </p>
   ));
 }
+/** A code is never broken over two lines. */
+const Available = ({ step }: { step: PjoStep }) => (step.available.length ? step.available.map((m, i) => <Fragment key={m.id}>{i > 0 && ", "}<span className="whitespace-nowrap">{m.code}</span></Fragment>) : "None");
 function Assigned({ step: s }: { step: PjoStep }) {
   if (!s.assigned.length) return <span className="text-muted">Not assigned</span>;
   return (
@@ -567,7 +569,7 @@ export function PjoDetailPage() {
             {!p.splitJobs && p.status === "DRAFT" && p.route && <Info label="Processes">{p.route.join(" → ")}</Info>}
             {p.status === "DRAFT" && p.machines.length > 0 && (
               <>
-                <Info label="Available machines"><StepMachines steps={p.machines} show={(s) => s.available.map((m) => m.code).join(", ") || "None"} /></Info>
+                <Info label="Available machines"><StepMachines steps={p.machines} show={(s) => <Available step={s} />} /></Info>
                 <Info label="Assigned machine">
                   <StepMachines steps={p.machines} show={(s) => <><Assigned step={s} />{s.assigned.length > 0 && <span className="text-muted">{s.chosen ? " (chosen by the planner)" : " (automatic)"}</span>}</>} />
                   {can("planning.pjo.release") && (

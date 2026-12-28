@@ -9,6 +9,7 @@ import { interruptionView, openInterruptions } from "../shopfloor/cut-queue.serv
 import { planHours } from "../shopfloor/running-hours";
 import { parametersOutside } from "../shopfloor/setup.routes";
 import { heldLotsInProduction } from "../qc/hold-propagation";
+import { orderOfMrs } from "../wms/mrs-order";
 import { SEVERITY_RANK, type Alert } from "./dashboard.routes";
 
 /**
@@ -147,8 +148,8 @@ export async function notifications(deps: Deps, user: AuthUser, alerts: Alert[])
       });
   for (const [permission, wmsStatus, type, action, severity] of [["wms.stock.manage", "REQUESTED", "Material requested", "Check the stock", "medium"], ["wms.pr.manage", "SHORT", "Short of material", "Raise a purchase request", "high"]] as const)
     if (can(permission))
-      for (const m of await db.materialRequisition.findMany({ where: { wmsStatus, status: { in: ["OPEN", "PARTIALLY_ISSUED"] } }, orderBy: { createdAt: "asc" }, take: 20, select: { id: true, mrsNo: true, createdAt: true, workOrder: { select: { pjo: { select: { pjoNo: true } } } } } }))
-        out.push({ key: `wms-${m.id}-${wmsStatus}`, area: "MATERIAL", severity, type, record: m.mrsNo, reason: `For ${m.workOrder.pjo.pjoNo}.`, at: m.createdAt, role: "Material Controller", action, path: `/wms/material-request/${m.id}` });
+      for (const m of await db.materialRequisition.findMany({ where: { wmsStatus, status: { in: ["OPEN", "PARTIALLY_ISSUED"] } }, orderBy: { createdAt: "asc" }, take: 20, select: { id: true, mrsNo: true, createdAt: true, workOrder: { select: { pjo: { select: { pjoNo: true } } } }, pjo: { select: { pjoNo: true } } } }))
+        out.push({ key: `wms-${m.id}-${wmsStatus}`, area: "MATERIAL", severity, type, record: m.mrsNo, reason: `For ${orderOfMrs(m).pjoNo}.`, at: m.createdAt, role: "Material Controller", action, path: `/wms/material-request/${m.id}` });
   if (can("sales.delivery.manage"))
     for (const x of await db.deliveryOrder.findMany({ where: { status: "DRAFT", cartons: { some: {} } }, orderBy: { createdAt: "asc" }, take: 20, select: { id: true, doNo: true, customerName: true, createdAt: true, _count: { select: { cartons: true } } } }))
       out.push({ key: `do-${x.id}`, area: "ORDERS", severity: "medium", type: "Draft delivery order", record: x.doNo, reason: `${x.customerName ? `${x.customerName}: ` : ""}${x._count.cartons} carton${x._count.cartons === 1 ? "" : "s"} for direct delivery.`, at: x.createdAt, role: "Sales / Customer Service", action: "Check and issue it", path: `/sales/delivery-order/${x.id}` });

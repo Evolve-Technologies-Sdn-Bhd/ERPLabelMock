@@ -446,9 +446,10 @@ function Winding({ position, note }: { position: number | null; note: string }) 
 function Route({ block }: { block: Extract<Block, { kind: "route" }> }) {
   if (!block.jobNo) return <p className="doc-muted">No Job Order yet: the barcode prints once it is made.</p>;
   const head = (
-    <div className="grid grid-cols-[13mm_1.35fr_1fr] font-semibold">
+    <div className="grid grid-cols-[13mm_1.2fr_1fr_1fr] font-semibold">
       <span>Seq No</span>
       <span>Process</span>
+      <span>Category</span>
       <span>Machine</span>
     </div>
   );
@@ -457,9 +458,10 @@ function Route({ block }: { block: Extract<Block, { kind: "route" }> }) {
       <div className="doc-rule border-y py-[1mm]">{head}</div>
       <div className="space-y-[1.5mm] pt-[1.5mm]">
         {block.steps.map((s) => (
-          <div key={s.seq} className="grid grid-cols-[13mm_1.35fr_1fr]">
+          <div key={s.seq} className="grid grid-cols-[13mm_1.2fr_1fr_1fr]">
             <span>{s.seq}</span>
             <span className="min-w-0 pr-[2mm] break-words uppercase">{s.process}</span>
+            <span className="min-w-0 pr-[2mm] break-words">{s.category}</span>
             <span className="min-w-0 break-words">{s.machine}</span>
           </div>
         ))}

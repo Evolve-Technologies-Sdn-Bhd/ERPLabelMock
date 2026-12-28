@@ -1,7 +1,7 @@
 import { FormDialog, useUrlFilters, withParams } from "@/components/forms";
 import { PrintDocumentButton } from "@/modules/documents/print-dialog";
 import { Barcode as BarcodeIcon, Lock, Pencil, Plus } from "lucide-react";
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { RecordLabelDialog } from "@/modules/labels/record-label";
@@ -18,7 +18,7 @@ import { ArtworkPreview, ArtworkThumb } from "@/modules/bom/artwork";
 import { NoteConfirmDialog } from "@/modules/bom/bom-dialogs";
 import { ConversionPanel } from "@/modules/bom/conversion-panel";
 import { ReconciliationPanel } from "./reconciliation-panel";
-import { jobCustomerLines, PJO_FILTERS, PRIORITIES, useJobCustomer, useProcesses, type PjoFilter, useRoutines, type FloorState, type PjoDetail, type PjoStage, type PjoStep, useMachines, useJourney, usePjo, usePjos, useWorkOrder, type Journey, type OutputEntry, type PjoRow, type WoProcess, type WoView } from "./api";
+import { jobCustomerLines, PJO_FILTERS, PRIORITIES, useJobCustomer, useProcesses, type PjoFilter, useRoutines, type FloorState, type PjoDetail, type PjoStage, type PjoStep, useMachines, useJourney, usePjo, useReleaseCheck, type ReleaseCheck, usePjos, useWorkOrder, type Journey, type OutputEntry, type PjoRow, type WoProcess, type WoView } from "./api";
 import { WorkOrderSetupsCard } from "@/modules/shopfloor/setups";
 import { WorkOrderToolsCard } from "@/modules/master-data/print-tool-page";
 import { PjoCompletionCard } from "./completion-pages";
@@ -92,14 +92,14 @@ const requiredColumn: Column<PjoRow> = { key: "req", header: "Required", hideOnM
 
 /** One line per process: the machines its Master Card allows, and the one it is assigned to. */
 const MACHINE_COLUMNS: Column<PjoRow>[] = [
-  { key: "available", header: "Available machines", hideOnMobile: true, cell: (p) => <StepMachines steps={p.machines} show={(s) => <Available step={s} />} /> },
+  { key: "available", header: "Available machines", hideOnMobile: true, cell: (p) => <StepMachines steps={p.machines} show={(s) => <Available step={s} />} category /> },
   { key: "assigned", header: "Assigned machine", hideOnMobile: true, cell: (p) => <StepMachines steps={p.machines} show={(s) => <Assigned step={s} />} /> },
 ];
-function StepMachines({ steps, show }: { steps: PjoStep[]; show: (s: PjoStep) => ReactNode }) {
+function StepMachines({ steps, show, category }: { steps: PjoStep[]; show: (s: PjoStep) => ReactNode; category?: boolean }) {
   if (!steps.length) return "—";
   return steps.map((s) => (
     <p key={s.seq} className="max-w-64 text-xs">
-      <span className="text-muted">{s.process}:</span> {show(s)}
+      <span className="text-muted">{s.process}{category && s.categories.length > 0 && ` (${s.categories.map((c) => c.code).join(", ")})`}:</span> {show(s)}
     </p>
   ));
 }
@@ -365,7 +365,7 @@ function PlanDates({ p }: { p: PjoDetail }) {
       <Info label={p.plan ? "Planned start" : "Estimated start"}>{dates ? formatDateTime(dates.start) : "—"}</Info>
       <Info label={p.plan ? "Planned end" : "Estimated end"}>
         {dates ? formatDateTime(dates.end) : "—"} {dates && isLate(dates.end, p.requiredDate) && <Badge tone="danger">After the required date</Badge>}
-        <span className="block text-xs text-muted">{p.plan ? `From the applied plan ${p.plan.runNo}` : (p.estimate.note ?? (p.material.waiting ? "Estimate as if the material were ready. It gets its place in the plan when the material is ready." : "Estimate from the machine queue. Material is not checked yet."))}</span>
+        <span className="block text-xs text-muted">{p.plan ? `From the applied plan ${p.plan.runNo}` : (p.estimate.note ?? (p.material.waiting ? "Estimate as if the material were ready. It gets its place in the plan when the material is ready." : "Estimate from the machine queue. Material is checked again at the release."))}</span>
       </Info>
     </>
   );
@@ -426,7 +426,7 @@ function EditPjoDialog({ p, onClose }: { p: PjoDetail; onClose: () => void }) {
 /** One machine per process, from those the Master Card allows. */
 function MachineFields({ steps, value, onChange, automatic, field }: { steps: PjoStep[]; value: Record<number, string>; onChange: (v: Record<number, string>) => void; automatic?: boolean; field: (path: string) => string | undefined }) {
   return steps.map((s, i) => (
-    <Field key={s.seq} label={`${s.seq}. ${s.process}`} required={!automatic && s.available.length > 0} className="sm:col-span-2" error={field(`machines.${i}.machineId`)} hint={s.available.length ? undefined : "No machine in use can do this process for this Master Card."}>
+    <Field key={s.seq} label={`${s.seq}. ${s.process}${s.categories.length ? `, ${s.categories.map((c) => c.name).join(" or ")}` : ""}`} required={!automatic && s.available.length > 0} className="sm:col-span-2" error={field(`machines.${i}.machineId`)} hint={s.available.length ? undefined : "No machine in use can do this process for this Master Card."}>
       {(x) => (
         <Select {...x} value={value[s.seq] ?? ""} disabled={!s.available.length} onChange={(e) => onChange({ ...value, [s.seq]: e.target.value })}>
           <option value="">{automatic ? "Automatic, earliest finish" : s.available.length ? "Choose…" : "No machine"}</option>
@@ -465,20 +465,57 @@ function ReleasePjoDialog({ p, onClose }: { p: PjoDetail; onClose: () => void })
   const routines = useRoutines();
   const [routineId, setRoutineId] = useState("");
   const [value, setValue] = useState<Record<number, string>>(() => Object.fromEntries(p.machines.map((s) => [s.seq, s.assigned[0]?.id ?? ""])));
+  const [decision, setDecision] = useState<"later" | "anyway" | null>(null);
+  const [startDate, setStartDate] = useState("");
+  const [reason, setReason] = useState("");
+  const day = decision === "later" ? startDate : "";
+  const check = useReleaseCheck(p.id, day, true);
+  const c = check.data;
+  const mustDecide = !!c && !c.material.ready && c.soon;
   const chosen = p.machines.filter((s) => value[s.seq]);
+  // Another day can mean another machine: take the ones that finish first then. The planner may still change them.
+  const suggested = day && !check.isPlaceholderData ? c?.estimate.machines : undefined;
+  useEffect(() => {
+    if (suggested?.length) setValue((v) => ({ ...v, ...Object.fromEntries(suggested.map((m) => [m.seq, m.machineId])) }));
+  }, [suggested]);
   return (
     <FormDialog
       title={`Release ${p.pjoNo}?`}
-      description={`${formatQty(p.orderQty)} ${p.uom} of ${p.bom.fatherCode}. The Master Card is frozen on this order, its machines are confirmed, and its material is requested from the WMS. After this a new plan does not move it to another machine; Change machine or a cut queue does.`}
+      description={`${formatQty(p.orderQty)} ${p.uom} of ${p.bom.fatherCode}. The Master Card is frozen on this order, and its machines are confirmed. After this a new plan does not move it to another machine; Change machine or a cut queue does.`}
       confirmLabel="Release"
-      disabled={(!p.route && !routineId) || p.machines.some((s) => s.available.length > 0 && !value[s.seq])}
-      onSave={() => api.post(`/planning/production-job-orders/${p.id}/release`, { ...(routineId ? { routineId } : {}), machines: chosen.map((s) => ({ seq: s.seq, machineId: value[s.seq] })) })}
-      done={`${p.pjoNo} released. Its MRS went to the WMS.`}
+      disabled={check.isPending || (mustDecide && !(day || (decision === "anyway" && reason.trim()))) || (!p.route && !routineId) || p.machines.some((s) => s.available.length > 0 && !value[s.seq])}
+      onSave={() => api.post(`/planning/production-job-orders/${p.id}/release`, { ...(routineId ? { routineId } : {}), machines: chosen.map((s) => ({ seq: s.seq, machineId: value[s.seq] })), ...(mustDecide && day ? { startDate: day } : {}), ...(mustDecide && decision === "anyway" ? { materialReason: reason } : {}) })}
+      done={`${p.pjoNo} released.`}
       refresh={["planning", "shopfloor", "wms"]}
       onClose={onClose}
     >
-      {(field) =>
-        p.route ? (
+      {(field) => (
+        <>
+          <MaterialCheck c={c} error={check.error} />
+          {mustDecide && (
+            <fieldset className="space-y-2 text-sm sm:col-span-2">
+              <legend className="mb-2 font-medium">What should happen?</legend>
+              <label className="flex items-center gap-2">
+                <input type="radio" className="radio radio-sm" name="decision" checked={decision === "later"} onChange={() => setDecision("later")} />
+                Start it later, when the material is there
+              </label>
+              <label className="flex items-center gap-2">
+                <input type="radio" className="radio radio-sm" name="decision" checked={decision === "anyway"} onChange={() => setDecision("anyway")} />
+                Release it as it is, with a reason
+              </label>
+            </fieldset>
+          )}
+          {mustDecide && decision === "later" && (
+            <Field label="Start on or after" required className="sm:col-span-2" error={field("startDate")} hint={startHint(c, day, check.isPlaceholderData, p.requiredDate)}>
+              {(x) => <Input {...x} type="date" min={c.startDates.from} max={c.startDates.to} value={startDate} onChange={(e) => setStartDate(e.target.value)} />}
+            </Field>
+          )}
+          {mustDecide && decision === "anyway" && (
+            <Field label="Reason" required className="sm:col-span-2" error={field("materialReason")} hint="The job still can't start until its material is there.">
+              {(x) => <Input {...x} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />}
+            </Field>
+          )}
+        {p.route ? (
           <MachineFields steps={p.machines} value={value} onChange={setValue} field={field} />
         ) : (
           <Field label="Routine" required className="sm:col-span-2" error={field("routineId") ?? field("processIds")} hint="The Master Card has no routine in use, so choose the processes here.">
@@ -493,9 +530,46 @@ function ReleasePjoDialog({ p, onClose }: { p: PjoDetail; onClose: () => void })
               </Select>
             )}
           </Field>
-        )
-      }
+        )}
+        </>
+      )}
     </FormDialog>
+  );
+}
+
+function startHint(c: ReleaseCheck, day: string, loading: boolean, required: string | null) {
+  if (!day) return `Up to ${formatDate(c.startDates.to)}. The machines below follow the day you choose.`;
+  if (loading) return "Working out the machines…";
+  if (!c.estimate.start || !c.estimate.end) return c.estimate.note ?? undefined;
+  return `Estimated ${formatDateTime(c.estimate.start)} to ${formatDateTime(c.estimate.end)}${isLate(c.estimate.end, required) ? `, after the required date ${formatDate(required)}` : ""}. The machines below are the best for that day.`;
+}
+
+/** Is the material there: checked again when the order is released. */
+function MaterialCheck({ c, error }: { c: ReleaseCheck | undefined; error: Error | null }) {
+  if (error) return <p className="rounded-md bg-warning-soft p-3 text-sm text-warning sm:col-span-2">The material could not be checked: {error.message}</p>;
+  if (!c) return <p className="text-sm text-muted sm:col-span-2">Checking the material…</p>;
+  const short = c.material.lines.filter((l) => Number(l.short ?? 0) > 0);
+  const unknown = c.material.lines.filter((l) => l.need === null);
+  return (
+    <div className="space-y-2 text-sm sm:col-span-2">
+      {short.length > 0 ? (
+        <div className="rounded-md bg-warning-soft p-3">
+          <p className="font-medium text-warning">{c.soon ? "Material is short, and this order starts or is due within 24 hours." : "Material is short. There is still time: this order starts and is due later than 24 hours from now."}</p>
+          <ul className="mt-1.5 space-y-1">
+            {short.map((l, i) => (
+              <li key={i}>
+                <span className="font-medium">{l.materialCode}</span>: {formatQty(l.short!)} {l.uom} short of {formatQty(l.need!)}
+                {Number(l.onOrder) > 0 && `, ${formatQty(l.onOrder)} on order`}
+                {Number(l.atIqc) > 0 && `, ${formatQty(l.atIqc)} waiting for IQC`}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : (
+        c.material.lines.length > unknown.length && <p className="rounded-md bg-success-soft p-3 text-success">All material is in stock for this order.</p>
+      )}
+      {unknown.length > 0 && <p className="text-muted">Not checked, the Master Card gives no quantity: {unknown.map((l) => l.materialCode).join(", ")}.</p>}
+    </div>
   );
 }
 
@@ -570,6 +644,7 @@ export function PjoDetailPage() {
             {!p.splitJobs && p.status === "DRAFT" && p.route && <Info label="Processes">{p.route.join(" → ")}</Info>}
             {p.status === "DRAFT" && p.machines.length > 0 && (
               <>
+                <Info label="Machine category"><StepMachines steps={p.machines} show={(s) => s.categories.map((c) => c.name).join(", ") || "None"} /></Info>
                 <Info label="Available machines"><StepMachines steps={p.machines} show={(s) => <Available step={s} />} /></Info>
                 <Info label="Assigned machine">
                   <StepMachines steps={p.machines} show={(s) => <><Assigned step={s} />{s.assigned.length > 0 && <span className="text-muted">{s.chosen ? " (chosen by the planner)" : " (automatic)"}</span>}</>} />
@@ -581,7 +656,8 @@ export function PjoDetailPage() {
                 </Info>
               </>
             )}
-            {p.status !== "DRAFT" && <MaterialInfo p={p} />}
+            {p.startDate && p.status === "RELEASED" && <Info label="Start not before">{formatDate(p.startDate)}</Info>}
+            <MaterialInfo p={p} />
             <Info label="Priority"><StatusBadge kind="priority" value={p.priority} /></Info>
             {p.releasedAt && <Info label="Released">{formatDateTime(p.releasedAt)}</Info>}
             {p.remarks && <Info label="Remarks">{p.remarks}</Info>}
@@ -633,7 +709,7 @@ export function PjoDetailPage() {
         </Card>
       </div>
       {(p.status === "RELEASED" || p.status === "CLOSED") && <PjoCompletionCard pjoId={p.id} />}
-      {!p.splitJobs && p.status === "DRAFT" && <p className="rounded-md bg-info-soft px-4 py-3 text-sm">Waiting for the planner to confirm the machines. Nothing is on the shopfloor or in the machine schedule until this order is released.</p>}
+      {!p.splitJobs && p.status === "DRAFT" && <p className="rounded-md bg-info-soft px-4 py-3 text-sm">Waiting for the planner to confirm the machines. {p.material.mrs.length > 0 ? "Its material is requested already and is checked again at the release." : "No MRS yet: it is made at the release."} Nothing is on the shopfloor or in the machine schedule until this order is released.</p>}
       {p.splitJobs && <Card
         className="mb-4"
         title={`Jobs of this order (${p.workOrders.filter((w) => w.status !== "CANCELLED").length})`}
@@ -686,7 +762,7 @@ export function PjoDetailPage() {
       {dialog === "cancel" && (
         <NoteConfirmDialog
           title={`Cancel ${p.pjoNo}?`}
-          message="Only possible before production starts. Its job is cancelled too, with any MRS that never moved material. An MRS with material out stays open so the unused material can be returned."
+          message="Only possible before production starts. The material booked for it is given back. Its job is cancelled too, with any MRS that never moved material. An MRS with material out stays open so the unused material can be returned."
           confirmLabel="Cancel order"
           tone="danger"
           run={(reason) => api.post(`/planning/production-job-orders/${p.id}/cancel`, { reason })}

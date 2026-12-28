@@ -99,8 +99,8 @@ function FindMrs({ type }: { type: MovementType }) {
   const found = useQuery({
     queryKey: ["hh", "mrs-find", code, outward],
     queryFn: async () => {
-      const rows = (await api.list<MrsRow>(`/material/requisitions${qs({ q: code ?? "", pageSize: 20, ...(outward ? {} : { withOnHand: "1" }) })}`)).data;
-      const whole = rows.some((m) => [m.mrsNo, m.workOrder.woNo].some((no) => no.toUpperCase() === scanned));
+      const rows = (await api.list<MrsRow>(`/material/requisitions${qs({ q: code ?? "", pageSize: 20, ...(outward ? { activeJob: "1" } : { withOnHand: "1" }) })}`)).data;
+      const whole = rows.some((m) => [m.mrsNo, m.workOrder?.woNo].some((no) => no?.toUpperCase() === scanned));
       // Not an MRS or Job Order: maybe the EPC of the unit in hand.
       const epc = whole ? null : await scanEpc(code ?? "").catch((e: unknown) => (e instanceof ApiError && e.status === 404 ? null : Promise.reject(e)));
       return { rows, epc };
@@ -113,7 +113,7 @@ function FindMrs({ type }: { type: MovementType }) {
   // A void or used unit: say so instead of listing requisitions it can't go to.
   const unusable = !epc ? null : epc.status === "VOID" ? `${epc.epcNo} is void: ${epc.voidReason}` : outward && epc.status === "ISSUED" ? `${epc.epcNo} is already issued. Return it first.` : null;
   const all = unusable ? [] : (found.data?.rows ?? []).filter((m) => !["CLOSED", "CANCELLED"].includes(m.status) && !(type === "ISSUE" && epc && m.status === "ISSUED"));
-  const exact = all.filter((m) => m.mrsNo.toUpperCase() === scanned || m.workOrder.woNo.toUpperCase() === scanned);
+  const exact = all.filter((m) => m.mrsNo.toUpperCase() === scanned || m.workOrder?.woNo.toUpperCase() === scanned);
   // Whole codes only, never a part of one.
   const open = epc ? all : exact;
   const single = code !== null && found.data && open.length === 1 ? open[0]!.id : null;
@@ -137,7 +137,7 @@ function FindMrs({ type }: { type: MovementType }) {
       {open.length > 1 && (
         <Section title={epc ? `${epc.materialCode} is on several MRS. Scan the one it is for:` : "This Job Order has several MRS. Scan one:"}>
           {open.map((m) => (
-            <RowInfo key={m.id} title={m.mrsNo} sub={`${m.workOrder.woNo}, ${m.fatherCode}`} aside={<StatusBadge kind="mrs" value={m.status} />} />
+            <RowInfo key={m.id} title={m.mrsNo} sub={`${m.workOrder?.woNo ?? m.pjoNo}, ${m.fatherCode}`} aside={<StatusBadge kind="mrs" value={m.status} />} />
           ))}
         </Section>
       )}
@@ -192,11 +192,12 @@ function PickLine({ type, mrsId, epcNo, onPick }: { type: MovementType; mrsId: s
       <Panel className="space-y-0 gap-0">
         <p className="font-display text-2xl font-semibold tracking-tight">{m.mrsNo}</p>
         <p className="text-base">
-          {m.workOrder.woNo}, {m.pjo.fatherCode}
+          {m.workOrder?.woNo ?? m.pjo.pjoNo}, {m.pjo.fatherCode}
         </p>
         <p className="line-clamp-2 text-sm text-muted">{m.pjo.labelDescription}</p>
       </Panel>
-      {m.workOrder.status === "ON_HOLD" && (type === "ISSUE" || type === "ADDITIONAL_ISSUE") && <Alert tone="danger">Job Order on hold: {m.workOrder.holdReason}. Issue is refused until the hold is released.</Alert>}
+      {!m.workOrder && <Alert tone="warning">{m.pjo.pjoNo} is not released yet. Material can be issued after the release.</Alert>}
+      {m.workOrder?.status === "ON_HOLD" && (type === "ISSUE" || type === "ADDITIONAL_ISSUE") && <Alert tone="danger">Job Order on hold: {m.workOrder.holdReason}. Issue is refused until the hold is released.</Alert>}
       {usable.length === 0 && <Alert tone="info">Nothing on this MRS can be {MOVED[type]} right now.</Alert>}
       {usable.length > 0 && <ScanBox label="Scan the EPC or Material Code" placeholder="EPC or Material Code" onScan={(c) => void take(c)} busy={busy} />}
       {error && <Alert tone="danger">{error}</Alert>}
@@ -330,7 +331,7 @@ function MovementForm({ type, mrsId, lineId, epcNo, startLot: lot, noLabel, onBa
         <fieldset>
           <legend className="mb-2 text-base font-semibold">At which process? (optional)</legend>
           <div className="grid grid-cols-2 gap-2">
-            {mrs.data.workOrder.processes.map((p) => (
+            {mrs.data.workOrder?.processes.map((p) => (
               <Tile key={p.id} on={step === p.id} onClick={() => setStep(step === p.id ? "" : p.id)}>
                 {p.seq}. {p.name}
               </Tile>

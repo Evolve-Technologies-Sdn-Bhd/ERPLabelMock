@@ -1,5 +1,6 @@
 import type { Priority, ProductionJobOrder } from "../../generated/prisma/client";
 import { errors } from "../../lib/errors";
+import { addDays, dateColumn, dateColumnKey, dayKey, dayRange } from "../../lib/day";
 import { nextNumber } from "../../lib/numbering";
 import type { Tx } from "../../lib/prisma";
 import { D, q } from "../../lib/qty";
@@ -11,9 +12,10 @@ import { rejectHold } from "../shopfloor/reject-limit";
 import { recomputeMachine, resumedStatus } from "../shopfloor/state";
 import { releaseMrs } from "../wms/stock.service";
 import { confirmMachines, type MachineChoice } from "./machine-assignment";
-import { autoMrs } from "./material.service";
+import { orderMaterial, syncOrderMrs } from "./material.service";
 import { nextPjoNo } from "./order-no";
 import { checkReasonId } from "./reasons";
+import { scheduleSettings } from "./schedule-settings";
 import { startBlockers } from "./start-gate";
 
 /**
@@ -125,10 +127,13 @@ export async function createPjo(tx: Tx, a: Actor, input: PjoInput, now: Date, sa
   await audit(tx, a, "production_job_order", pjo.id, pjoNo, "PJO_CREATED", {
     next: { fatherCode: frozen.fatherCode, ...frozen.summary, orderQty: q(input.orderQty), uom: input.uom },
   });
+  // The store and purchasing start on the material while the planner has not released the order (user request 2026-12-28).
+  await syncOrderMrs(tx, a, pjo, now);
   return pjo;
 }
 
-export async function updatePjo(tx: Tx, a: Actor, id: string, input: Partial<PjoInput>) {
+/** Call in a READ COMMITTED transaction: its MRS follows, bookings included. */
+export async function updatePjo(tx: Tx, a: Actor, id: string, input: Partial<PjoInput>, now: Date) {
   const pjo = await lockPjo(tx, id);
   if (pjo.status !== "DRAFT") throw errors.rule("PJO_NOT_DRAFT", "Only draft Production Job Orders can be edited.");
   const data: Record<string, unknown> = {};
@@ -156,6 +161,7 @@ export async function updatePjo(tx: Tx, a: Actor, id: string, input: Partial<Pjo
     await tx.workOrder.updateMany({ where: { pjoId: id, status: "PLANNED", priority: pjo.priority }, data: { priority: input.priority, updatedById: a.user.id } });
   }
   await audit(tx, a, "production_job_order", id, pjo.pjoNo, "PJO_UPDATED", { next: { ...data, orderQty: data.orderQty ? q(data.orderQty as never) : undefined } });
+  if (data.bomId || data.orderQty || data.uom) await syncOrderMrs(tx, a, updated, now);
   return updated;
 }
 
@@ -163,27 +169,58 @@ export async function updatePjo(tx: Tx, a: Actor, id: string, input: Partial<Pjo
  * Release freezes the exact Part Code revisions current at this moment. The
  * order is one job (user request 2026-12-23): its work order, with the PJO
  * number and the full quantity, is made and released with it. `route` is only
- * needed when the Master Card has no routine. Its MRS is made and requested from
- * the WMS at the same time (a sample round makes its own). The machine of each
- * process is confirmed (user request 2026-12-28): from then on a plan never moves
- * it, only a machine change does.
+ * needed when the Master Card has no routine. Its MRS, made with the draft, is
+ * brought up to date and goes to the job (a sample round makes its own). The
+ * machine of each process is confirmed (user request 2026-12-28): from then on a
+ * plan never moves it, only a machine change does.
+ *
+ * Material is checked again: when some is missing and the order starts or is due
+ * within 24 hours, the planner gives a later start date (no plan starts it
+ * before) or the reason to release it as it is. The job still can't start
+ * without material (start-gate.ts).
  */
-export async function releasePjo(tx: Tx, a: Actor, id: string, now: Date, { machines, ...route }: RouteInput & { machines?: MachineChoice[] } = {}) {
+export interface ReleaseInput extends RouteInput {
+  machines?: MachineChoice[];
+  /** Day key: start it later. */
+  startDate?: string | null;
+  /** Why it is released although material is missing. */
+  materialReason?: string | null;
+}
+const DAY = 24 * 3_600_000;
+/** Starts, or is due (its required day begins), within 24 hours. */
+export const startsOrDueSoon = (now: Date, start: Date | null, requiredDate: Date | null) =>
+  [start, requiredDate && dayRange(dateColumnKey(requiredDate)).start].some((d) => !!d && d.getTime() - now.getTime() <= DAY);
+
+async function checkStartDate(tx: Tx, startDate: string, now: Date) {
+  const today = dayKey(now);
+  const { horizonDays } = await scheduleSettings(tx);
+  if (startDate <= today) throw errors.validation([{ path: "startDate", message: "Choose a day after today" }]);
+  if (startDate > addDays(today, horizonDays)) throw errors.validation([{ path: "startDate", message: `Machines are planned ${horizonDays} days ahead (schedule settings). Choose an earlier day` }]);
+}
+
+export async function releasePjo(tx: Tx, a: Actor, id: string, now: Date, { machines, startDate, materialReason, ...route }: ReleaseInput = {}, expectedStart: Date | null = null) {
   const pjo = await lockPjo(tx, id);
   if (pjo.status !== "DRAFT") throw errors.rule("PJO_NOT_DRAFT", "Only draft Production Job Orders can be released.");
+  if (startDate) await checkStartDate(tx, startDate, now);
   const frozen = await freezeFor(tx, pjo.bomId, pjo.kind === "SAMPLE" ? pjo.masterCardRevisionId : null);
   const updated = await tx.productionJobOrder.update({
     where: { id },
-    data: { status: "RELEASED", ...frozen.data, releasedAt: now, releasedById: a.user.id, updatedById: a.user.id },
+    data: { status: "RELEASED", ...frozen.data, startDate: startDate ? dateColumn(startDate) : null, releasedAt: now, releasedById: a.user.id, updatedById: a.user.id },
   });
+  const oneJob = !pjo.splitJobs && pjo.kind !== "SAMPLE";
+  await syncOrderMrs(tx, a, updated, now);
+  const short = oneJob ? (await orderMaterial(tx, updated)).lines.filter((l) => Number(l.short ?? 0) > 0) : [];
+  if (short.length && !startDate && !materialReason && startsOrDueSoon(now, expectedStart, pjo.requiredDate))
+    throw errors.rule("MATERIAL_NOT_READY", `${pjo.pjoNo} starts or is due within 24 hours and its material is not there: ${short.map((l) => `${l.materialCode} (${l.short} ${l.uom} short)`).join(", ")}. Choose a later start date, or give the reason to release it anyway.`);
   await audit(tx, a, "production_job_order", id, pjo.pjoNo, "PJO_RELEASED", {
     previous: { status: "DRAFT" },
-    next: { status: "RELEASED", fatherCode: frozen.fatherCode, ...frozen.summary },
+    next: { status: "RELEASED", fatherCode: frozen.fatherCode, ...frozen.summary, ...(startDate ? { startDate } : {}), ...(short.length ? { materialShort: short.map((l) => l.materialCode) } : {}) },
+    remarks: materialReason ?? null,
   });
   if (!pjo.splitJobs) {
     const wo = await createSingleJob(tx, a, updated, route, now);
     await confirmMachines(tx, a, wo, machines ?? []);
-    if (pjo.kind !== "SAMPLE") await autoMrs(tx, a, wo.id, `Made at the release of ${pjo.pjoNo}`, now);
+    if (oneJob) await tx.materialRequisition.updateMany({ where: { pjoId: id, workOrderId: null, status: { not: "CANCELLED" } }, data: { workOrderId: wo.id } });
   }
   return updated;
 }
@@ -205,10 +242,12 @@ export async function cancelPjo(tx: Tx, a: Actor, id: string, reason: string | n
   for (const w of wos) {
     await tx.workOrder.update({ where: { id: w.id }, data: { status: "CANCELLED", updatedById: a.user.id } });
     await audit(tx, a, "work_order", w.id, w.woNo, "JOB_ORDER_CANCELLED", { previous: { status: w.status }, next: { status: "CANCELLED" }, remarks: `${pjo.pjoNo} cancelled${reason ? `: ${reason}` : ""}` });
-    const m = await closeMrsOfCancelled(tx, a, w, reason, now);
+    const m = await closeMrsOfCancelled(tx, a, { workOrderId: w.id }, w.woNo, reason, now);
     material.cancelled.push(...m.cancelled);
     material.keptOpen.push(...m.keptOpen);
   }
+  // A draft has its MRS already, on the order itself.
+  material.cancelled.push(...(await closeMrsOfCancelled(tx, a, { pjoId: id, workOrderId: null }, pjo.pjoNo, reason, now)).cancelled);
   const updated = await tx.productionJobOrder.update({ where: { id }, data: { status: "CANCELLED", updatedById: a.user.id } });
   await audit(tx, a, "production_job_order", id, pjo.pjoNo, "PJO_CANCELLED", { previous: { status: pjo.status }, next: { status: "CANCELLED", jobOrders: wos.map((w) => w.woNo), mrsCancelled: material.cancelled }, remarks: reason });
   return { pjo: updated, material };
@@ -220,18 +259,18 @@ export async function cancelPjo(tx: Tx, a: Actor, id: string, reason: string | n
  * with material out stays open so the unused material can still be returned,
  * rejected or scrapped against it.
  */
-async function closeMrsOfCancelled(tx: Tx, a: Actor, wo: { id: string; woNo: string }, reason: string | null, now: Date) {
-  const list = await tx.materialRequisition.findMany({ where: { workOrderId: wo.id, status: { in: ["OPEN", "PARTIALLY_ISSUED", "ISSUED"] } }, select: { id: true, mrsNo: true, status: true, _count: { select: { transactions: true } } } });
+async function closeMrsOfCancelled(tx: Tx, a: Actor, of: { workOrderId: string } | { pjoId: string; workOrderId: null }, orderNo: string, reason: string | null, now: Date) {
+  const list = await tx.materialRequisition.findMany({ where: { ...of, status: { in: ["OPEN", "PARTIALLY_ISSUED", "ISSUED"] } }, select: { id: true, mrsNo: true, status: true, _count: { select: { transactions: true } } } });
   const out = { cancelled: [] as string[], keptOpen: [] as string[] };
   for (const m of list) {
     // Nothing more is issued either way: the WMS gets its bookings back.
-    await releaseMrs(tx, a, m.id, `${wo.woNo} cancelled`, now);
+    await releaseMrs(tx, a, m.id, `${orderNo} cancelled`, now);
     if (m._count.transactions) {
       out.keptOpen.push(m.mrsNo);
       continue;
     }
     await tx.materialRequisition.update({ where: { id: m.id }, data: { status: "CANCELLED", updatedById: a.user.id } });
-    await audit(tx, a, "material_requisition", m.id, m.mrsNo, "MRS_CANCELLED", { previous: { status: m.status }, next: { status: "CANCELLED" }, remarks: `${wo.woNo} cancelled${reason ? `: ${reason}` : ""}` });
+    await audit(tx, a, "material_requisition", m.id, m.mrsNo, "MRS_CANCELLED", { previous: { status: m.status }, next: { status: "CANCELLED" }, remarks: `${orderNo} cancelled${reason ? `: ${reason}` : ""}` });
     out.cancelled.push(m.mrsNo);
   }
   return out;
@@ -389,7 +428,7 @@ export async function cancelWorkOrder(tx: Tx, a: Actor, id: string, reason: stri
   if (!pjo.splitJobs) throw errors.rule("PJO_NOT_SPLIT", `${pjo.pjoNo} is one job: cancel the Production Job Order itself.`);
   if (await tx.productionSession.count({ where: { workOrderId: id } })) throw errors.rule("WO_STARTED", "Production has started on this Job Order. Put it on hold instead.");
   const updated = await tx.workOrder.update({ where: { id }, data: { status: "CANCELLED", updatedById: a.user.id } });
-  const material = await closeMrsOfCancelled(tx, a, wo, reason, now);
+  const material = await closeMrsOfCancelled(tx, a, { workOrderId: wo.id }, wo.woNo, reason, now);
   await audit(tx, a, "work_order", id, wo.woNo, "JOB_ORDER_CANCELLED", { previous: { status: wo.status }, next: { status: "CANCELLED", mrsCancelled: material.cancelled, mrsKeptOpen: material.keptOpen }, remarks: reason });
   return { wo: updated, material };
 }

@@ -19,7 +19,7 @@ import { PRIORITIES, useRoutines, type PjoDetail } from "./api";
  *   1 Product      finished-good part with a released Master Card (or a Part Code without a part)
  *   2 Order        quantity, customer PO, required date, priority (route from the Master Card)
  *   3 Material     what the MRS will ask for: QPA × quantity + waste allowance, from the Master Card
- *   4 Review       release now (makes the MRS and sends it to the WMS) or keep as draft, then create
+ *   4 Review       release now or keep as draft (its MRS goes to the WMS either way), then create
  *   Done           what was created and what happens next on the floor
  * The order is one job (user request 2026-12-23). An order from Sales is made by its sales order.
  * Everything is created through the normal APIs, one call after another; if
@@ -98,7 +98,7 @@ export function NewPjoJourneyPage() {
     setStep(to);
   };
   const stepState = (s: StepId): JourneyStep["state"] => {
-    if (step === "done") return s === "material" && !(card && releaseOrder) ? "skipped" : "done";
+    if (step === "done") return s === "material" && !card ? "skipped" : "done";
     if (s === "material" && !card) return "skipped";
     return undefined;
   };
@@ -136,12 +136,13 @@ export function NewPjoJourneyPage() {
       });
       setPjo(p);
       push({ label: "Production Job Order", ref: p.pjoNo, to: `/planning/production-job-order/${p.id}` });
+      const { material } = await api.get<PjoDetail>(`/planning/production-job-orders/${p.id}`);
+      for (const m of material.mrs) push({ label: "MRS, sent to the WMS", ref: m.mrsNo, to: `/planning/material-requisition-sheet/${m.id}` });
       if (releaseOrder) {
         setRunning(`Releasing ${p.pjoNo} (freezes the Master Card)…`);
         await api.post(`/planning/production-job-orders/${p.id}/release`, routineId ? { routineId } : {});
-        const { material } = await api.get<PjoDetail>(`/planning/production-job-orders/${p.id}`);
-        for (const m of material.mrs) push({ label: "MRS, sent to the WMS", ref: m.mrsNo, to: `/planning/material-requisition-sheet/${m.id}` });
-        if (material.notRequested.length) setSkipped([`No quantity could be worked out for ${material.notRequested.join(", ")}. Request it from the MRS page.`]);
+        const { notRequested } = (await api.get<PjoDetail>(`/planning/production-job-orders/${p.id}`)).material;
+        if (notRequested.length) setSkipped([`No quantity could be worked out for ${notRequested.join(", ")}. Request it from the MRS page.`]);
       }
       await qc.invalidateQueries({ queryKey: ["planning"] });
       void qc.invalidateQueries({ queryKey: ["wms"] });
@@ -238,7 +239,7 @@ export function NewPjoJourneyPage() {
             <p className="text-sm text-muted">No Master Card, so no QPA to calculate material from. Raise the MRS on the MRS page later.</p>
           ) : (
             <>
-              <p className="text-sm">The MRS is made and sent to the WMS when the order is released.</p>
+              <p className="text-sm">The MRS is made and sent to the WMS with the order, also while it is a draft.</p>
               <p className="mt-2 text-xs text-muted">
                 Requested quantity = QPA from Master Card {rev(card.revisionNo)} × order quantity, rounded up
                 {need.data?.allowance.length ? `, + waste allowance (${allowanceText(need.data.allowance)}).` : ". This card has no waste allowance."}
@@ -303,7 +304,7 @@ export function NewPjoJourneyPage() {
             <dd>{routineId ? routines.data?.find((r) => r.id === routineId)?.code : (card?.routine?.code ?? "—")}</dd>
           </dl>
           <div className="mt-5 space-y-2 border-t border-line pt-4">
-            <Checkbox label="Release the order now (freezes the Master Card, artwork and BOM revisions, puts it on the shopfloor and sends its MRS to the WMS)" checked={releaseOrder} disabled={!can("planning.pjo.release")} onChange={(e) => setReleaseOrder(e.target.checked)} />
+            <Checkbox label="Release the order now (freezes the Master Card, artwork and BOM revisions and puts it on the shopfloor)" checked={releaseOrder} disabled={!can("planning.pjo.release")} onChange={(e) => setReleaseOrder(e.target.checked)} />
             {!releaseOrder && <p className="text-xs text-muted">Kept as a draft: release it from the Production Job Order page when ready.</p>}
           </div>
           {running && (

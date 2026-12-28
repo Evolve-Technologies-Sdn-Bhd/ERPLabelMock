@@ -19,6 +19,7 @@ import type { Actor } from "../planning/orders.service";
 import { finishedStock } from "../sales/delivery-order.service";
 import { transferLog } from "../sales/transfer-log";
 import { SHOPFLOOR_TX } from "../shopfloor/session.service";
+import { mrsOfOrder, orderOfMrs } from "./mrs-order";
 import * as receive from "./receive.service";
 import { checkStock, mrsCoverage } from "./stock.service";
 
@@ -41,7 +42,9 @@ export async function requestView(db: DbOrTx, mrsId: string) {
   };
 }
 
-const JOB = { select: { id: true, woNo: true, status: true, priority: true, pjo: { select: { id: true, pjoNo: true, requiredDate: true, bom: { select: BOM_CODE }, artworkRevision: { select: { labelDescription: true } } } } } } as const;
+const PJO = { select: { id: true, pjoNo: true, status: true, priority: true, requiredDate: true, bom: { select: BOM_CODE }, artworkRevision: { select: { labelDescription: true } } } } as const;
+/** An MRS of a draft order has no Job Order yet. */
+const ORDER = { workOrder: { select: { priority: true, pjo: PJO } }, pjo: PJO } as const;
 
 export function wmsRoutes(deps: Deps) {
   const r = Router();
@@ -54,11 +57,11 @@ export function wmsRoutes(deps: Deps) {
     const status = statusIn(f.status, ["REQUESTED", "SHORT", "WAITING", "READY", "RELEASED"] as const);
     const where: Prisma.MaterialRequisitionWhereInput = {
       wmsStatus: status ? { in: status } : { not: null },
-      ...(f.q ? { OR: [{ mrsNo: { contains: f.q } }, { workOrder: { pjo: { pjoNo: { contains: f.q } } } }, { workOrder: { pjo: { bom: codeContains(f.q) } } }, { lines: { some: { materialCode: { contains: f.q } } } }] } : {}),
+      ...(f.q ? { OR: [{ mrsNo: { contains: f.q } }, mrsOfOrder({ pjoNo: { contains: f.q } }), mrsOfOrder({ bom: codeContains(f.q) }), { lines: { some: { materialCode: { contains: f.q } } } }] } : {}),
     };
     const [total, rows] = await Promise.all([
       db.materialRequisition.count({ where }),
-      db.materialRequisition.findMany({ where, orderBy: { createdAt: "desc" }, skip: (f.page - 1) * f.pageSize, take: f.pageSize, include: { lines: { orderBy: { lineNo: "asc" }, select: { materialCode: true } }, workOrder: JOB, purchaseRequests: { orderBy: { prNo: "asc" }, select: { prNo: true, status: true } } } }),
+      db.materialRequisition.findMany({ where, orderBy: { createdAt: "desc" }, skip: (f.page - 1) * f.pageSize, take: f.pageSize, include: { lines: { orderBy: { lineNo: "asc" }, select: { materialCode: true } }, ...ORDER, purchaseRequests: { orderBy: { prNo: "asc" }, select: { prNo: true, status: true } } } }),
     ]);
     res.json(
       ok(
@@ -67,10 +70,12 @@ export function wmsRoutes(deps: Deps) {
           mrsNo: m.mrsNo,
           status: m.status,
           wmsStatus: m.wmsStatus,
-          pjoNo: m.workOrder.pjo.pjoNo,
-          partCode: partCodeOf(m.workOrder.pjo.bom),
-          requiredDate: m.workOrder.pjo.requiredDate,
-          priority: m.workOrder.priority,
+          pjoNo: orderOfMrs(m).pjoNo,
+          /** Not released yet: the material is booked, issued only after the release. */
+          draftOrder: orderOfMrs(m).status === "DRAFT",
+          partCode: partCodeOf(orderOfMrs(m).bom),
+          requiredDate: orderOfMrs(m).requiredDate,
+          priority: (m.workOrder ?? m.pjo!).priority,
           materials: m.lines.map((l) => l.materialCode),
           prNos: m.purchaseRequests.filter((p) => p.status !== "CANCELLED").map((p) => p.prNo),
           createdAt: m.createdAt,
@@ -81,10 +86,10 @@ export function wmsRoutes(deps: Deps) {
   });
   r.get("/requests/:id", requirePermission("wms.view"), async (req, res) => {
     const { id } = params(req, idParam);
-    const m = await db.materialRequisition.findUnique({ where: { id }, include: { workOrder: JOB } });
+    const m = await db.materialRequisition.findUnique({ where: { id }, include: ORDER });
     if (!m?.wmsStatus) throw errors.notFound("Material request");
-    const pjo = m.workOrder.pjo;
-    res.json(ok({ id, mrsNo: m.mrsNo, status: m.status, wmsStatus: m.wmsStatus, createdAt: m.createdAt, pjo: { id: pjo.id, pjoNo: pjo.pjoNo, requiredDate: pjo.requiredDate }, priority: m.workOrder.priority, partCode: partCodeOf(pjo.bom), labelDescription: pjo.artworkRevision.labelDescription, ...(await requestView(db, id)) }));
+    const pjo = orderOfMrs(m);
+    res.json(ok({ id, mrsNo: m.mrsNo, status: m.status, wmsStatus: m.wmsStatus, createdAt: m.createdAt, pjo: { id: pjo.id, pjoNo: pjo.pjoNo, requiredDate: pjo.requiredDate }, draftOrder: pjo.status === "DRAFT", priority: (m.workOrder ?? m.pjo!).priority, partCode: partCodeOf(pjo.bom), labelDescription: pjo.artworkRevision.labelDescription, ...(await requestView(db, id)) }));
   });
   r.post("/requests/:id/check", requirePermission("wms.stock.manage"), async (req, res) => {
     const { id } = params(req, idParam);
@@ -164,21 +169,21 @@ export function wmsRoutes(deps: Deps) {
     };
     const [total, rows] = await Promise.all([
       db.purchaseRequest.count({ where }),
-      db.purchaseRequest.findMany({ where, orderBy: { createdAt: "desc" }, skip: (f.page - 1) * f.pageSize, take: f.pageSize, include: { mrs: { select: { mrsNo: true, workOrder: JOB } }, lines: { orderBy: { lineNo: "asc" }, include: { material: { select: { code: true } } } } } }),
+      db.purchaseRequest.findMany({ where, orderBy: { createdAt: "desc" }, skip: (f.page - 1) * f.pageSize, take: f.pageSize, include: { mrs: { select: { mrsNo: true, ...ORDER } }, lines: { orderBy: { lineNo: "asc" }, include: { material: { select: { code: true } } } } } }),
     ]);
     res.json(
       ok(
-        rows.map((p) => ({ id: p.id, prNo: p.prNo, status: p.status, mrsNo: p.mrs.mrsNo, pjoNo: p.mrs.workOrder.pjo.pjoNo, requiredDate: p.mrs.workOrder.pjo.requiredDate, lines: p.lines.map((l) => ({ materialCode: l.material.code, qty: q(l.qty), uom: l.uom })), createdAt: p.createdAt })),
+        rows.map((p) => ({ id: p.id, prNo: p.prNo, status: p.status, mrsNo: p.mrs.mrsNo, pjoNo: orderOfMrs(p.mrs).pjoNo, requiredDate: orderOfMrs(p.mrs).requiredDate, lines: p.lines.map((l) => ({ materialCode: l.material.code, qty: q(l.qty), uom: l.uom })), createdAt: p.createdAt })),
         pageMeta(f.page, f.pageSize, total),
       ),
     );
   });
   r.get("/purchase-requests/:id", requirePermission("wms.view"), async (req, res) => {
     const { id } = params(req, idParam);
-    const p = await db.purchaseRequest.findUnique({ where: { id }, include: { mrs: { select: { id: true, mrsNo: true, workOrder: JOB } }, lines: { orderBy: { lineNo: "asc" }, include: { material: { select: { code: true, description: true, requireIqc: true } }, lots: { orderBy: { receivedAt: "asc" } } } } } });
+    const p = await db.purchaseRequest.findUnique({ where: { id }, include: { mrs: { select: { id: true, mrsNo: true, ...ORDER } }, lines: { orderBy: { lineNo: "asc" }, include: { material: { select: { code: true, description: true, requireIqc: true } }, lots: { orderBy: { receivedAt: "asc" } } } } } });
     if (!p) throw errors.notFound("Purchase request");
     const by = await db.user.findUnique({ where: { id: p.createdById }, select: { fullName: true } });
-    const pjo = p.mrs.workOrder.pjo;
+    const pjo = orderOfMrs(p.mrs);
     const epcs = await epcsOfLots(db, p.lines.flatMap((l) => l.lots));
     res.json(
       ok({

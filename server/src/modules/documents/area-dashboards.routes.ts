@@ -6,6 +6,7 @@ import { D, q } from "../../lib/qty";
 import { requireAnyPermission } from "../../middleware/auth";
 import { requireUser } from "../../middleware/context";
 import { BOM_CODE, partCodeOf } from "../bom/art-no";
+import { orderOfMrs } from "../wms/mrs-order";
 
 /**
  * Dashboards of Sales, WMS and Configuration (user request 2026-12-24); MES has
@@ -14,6 +15,7 @@ import { BOM_CODE, partCodeOf } from "../bom/art-no";
  * is missing is a part they may not see. Prices are never sent.
  */
 const ROWS = 8;
+const ORDER = { select: { pjoNo: true, requiredDate: true, bom: { select: BOM_CODE } } } as const;
 /** Records behind the Configuration pages, by the permission of their page. */
 const CONFIG_CHANGES = [
   { permission: "system.users.view", page: "users", entities: ["user"] },
@@ -88,7 +90,7 @@ export function areaDashboardRoutes(deps: Deps) {
       db.shippingLabel.count({ where: kept }),
       db.materialRequisition.findMany({
         where: { wmsStatus: { in: ["REQUESTED", "SHORT", "WAITING"] } },
-        select: { id: true, mrsNo: true, wmsStatus: true, createdAt: true, workOrder: { select: { pjo: { select: { pjoNo: true, requiredDate: true, bom: { select: BOM_CODE } } } } } },
+        select: { id: true, mrsNo: true, wmsStatus: true, createdAt: true, workOrder: { select: { pjo: ORDER } }, pjo: ORDER },
       }),
       db.purchaseRequest.findMany({
         where: { status: { in: ["OPEN", "PARTIALLY_RECEIVED"] } },
@@ -99,7 +101,8 @@ export function areaDashboardRoutes(deps: Deps) {
     ]);
     // The order needed first comes first; without a date it comes last.
     const far = dateColumn("9999-12-31").getTime();
-    const due = (m: (typeof requests)[number]) => m.workOrder.pjo.requiredDate?.getTime() ?? far;
+    const due = (m: (typeof requests)[number]) => orderOfMrs(m).requiredDate?.getTime() ?? far;
+    const dayOf = (d: Date | null) => d && dateColumnKey(d);
     const count = (s: string) => byStatus.find((x) => x.wmsStatus === s)?._count ?? 0;
     const prCount = (s: string) => prByStatus.find((x) => x.status === s)?._count ?? 0;
     res.json(
@@ -110,7 +113,7 @@ export function areaDashboardRoutes(deps: Deps) {
           rows: requests
             .sort((a, b) => due(a) - due(b) || a.createdAt.getTime() - b.createdAt.getTime())
             .slice(0, ROWS)
-            .map((m) => ({ id: m.id, mrsNo: m.mrsNo, status: m.wmsStatus, pjoNo: m.workOrder.pjo.pjoNo, partCode: partCodeOf(m.workOrder.pjo.bom), requiredDate: m.workOrder.pjo.requiredDate && dateColumnKey(m.workOrder.pjo.requiredDate) })),
+            .map((m) => ({ id: m.id, mrsNo: m.mrsNo, status: m.wmsStatus, pjoNo: orderOfMrs(m).pjoNo, partCode: partCodeOf(orderOfMrs(m).bom), requiredDate: dayOf(orderOfMrs(m).requiredDate) })),
         },
         stock: { available, qcHold, cartons },
         purchaseRequests: {

@@ -1,5 +1,5 @@
 import type { Prisma } from "../../generated/prisma/client";
-import { dayKey } from "../../lib/day";
+import { dateColumn, dayKey } from "../../lib/day";
 import { D, maxQ, q, ZERO } from "../../lib/qty";
 import type { Db } from "../../lib/prisma";
 import { cardRequirement } from "../bom/product.service";
@@ -29,7 +29,7 @@ async function draftOrders(db: Db) {
 }
 
 /** An order that is not released yet, as the scheduler reads one; null = its Master Card has no routine in use. */
-function asJob(x: { id: string; no: string; card: Card | null; quantity: Prisma.Decimal; uom: string; priority: ScheduleWo["priority"]; releasedAt: Date; requiredDate: Date | null; machines?: PjoStep[] }): ScheduleWo | null {
+function asJob(x: { id: string; no: string; card: Card | null; quantity: Prisma.Decimal; uom: string; priority: ScheduleWo["priority"]; releasedAt: Date; requiredDate: Date | null; startDate?: Date | null; machines?: PjoStep[] }): ScheduleWo | null {
   const routine = x.card?.routine;
   if (!routine?.steps.length || routine.status !== "ACTIVE") return null;
   return {
@@ -40,7 +40,7 @@ function asJob(x: { id: string; no: string; card: Card | null; quantity: Prisma.
     uom: x.uom,
     quantity: x.quantity,
     sessions: [],
-    pjo: { requiredDate: x.requiredDate, masterCardRevision: { spec: x.card!.spec, routine: { steps: routine.steps } } },
+    pjo: { requiredDate: x.requiredDate, startDate: x.startDate ?? null, masterCardRevision: { spec: x.card!.spec, routine: { steps: routine.steps } } },
     processes: routine.steps.map((s) => ({
       id: `${x.id}:${s.seq}`,
       seq: s.seq,
@@ -60,7 +60,7 @@ function asJob(x: { id: string; no: string; card: Card | null; quantity: Prisma.
 }
 // Behind the released orders of the same priority and date, in the order they came in.
 const draftJob = (p: Awaited<ReturnType<typeof draftOrders>>[number], i: number, now: Date) =>
-  asJob({ id: p.id, no: p.pjoNo, card: p.masterCardRevision, quantity: p.orderQty, uom: p.uom, priority: p.priority, releasedAt: new Date(now.getTime() + i + 1), requiredDate: p.requiredDate, machines: p.machines });
+  asJob({ id: p.id, no: p.pjoNo, card: p.masterCardRevision, quantity: p.orderQty, uom: p.uom, priority: p.priority, releasedAt: new Date(now.getTime() + i + 1), requiredDate: p.requiredDate, startDate: p.startDate, machines: p.machines });
 
 export async function refreshEstimates(db: Db, now: Date, releasedId?: string) {
   const drafts = await draftOrders(db);
@@ -98,6 +98,26 @@ export async function refreshEstimates(db: Db, now: Date, releasedId?: string) {
     if (missing || !ops.length) await save(t.pjoId, null, null, missing ? `${missing.process}: ${missing.detail}` : "No work left to plan.");
     else await save(t.pjoId, new Date(Math.min(...ops.map((o) => o.start.getTime()))), new Date(Math.max(...ops.map((o) => o.end.getTime()))), null);
   }
+}
+
+/** One draft order as the estimate sees it now, or started on a later day: for the release. Nothing is kept. */
+export async function estimateDraft(db: Db, now: Date, id: string, startDate: string | null = null) {
+  const none = (note: string) => ({ start: null, end: null, note, machines: [] as { seq: number; machineId: string }[] });
+  const jobs = (await draftOrders(db)).map((p, i) => draftJob(p.id === id ? { ...p, startDate: startDate ? dateColumn(startDate) : null } : p, i, now)).filter((j) => j !== null);
+  const mine = jobs.find((j) => j.id === id);
+  if (!mine) return none(NO_ROUTINE);
+  const input = await loadScheduleInput(db, now, { horizonDays: HORIZON_DAYS, frozenHours: 0 }, null, jobs);
+  if (!input.windows.length) return none(NO_SHIFTS);
+  const plan = solve({ ...input, jobs: input.jobs.map((j) => ({ ...j, waitingFor: null })) }, now, null);
+  const missing = plan.unscheduled.find((u) => u.workOrderId === id);
+  const ops = plan.operations.filter((o) => o.workOrderId === id);
+  if (missing || !ops.length) return none(missing ? `${missing.process}: ${missing.detail}` : "No work left to plan.");
+  return {
+    start: new Date(Math.min(...ops.map((o) => o.start.getTime()))),
+    end: new Date(Math.max(...ops.map((o) => o.end.getTime()))),
+    note: null,
+    machines: mine.processes.flatMap((s) => ops.filter((o) => o.woProcessId === s.id).slice(0, 1).map((o) => ({ seq: s.seq, machineId: o.machineId }))),
+  };
 }
 
 /** What production says about a quantity Sales is about to order. */

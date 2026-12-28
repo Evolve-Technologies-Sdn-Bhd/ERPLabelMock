@@ -5,6 +5,7 @@ import { D, maxQ, q, ZERO, type Qty } from "../../lib/qty";
 import { recordAudit } from "../audit/audit.service";
 import type { Actor } from "../planning/orders.service";
 import { logTransfer } from "../sales/transfer-log";
+import { orderOfMrs } from "./mrs-order";
 
 /**
  * Demo WMS (user request 2026-12-23): stock per lot, bookings per MRS line and
@@ -116,10 +117,11 @@ export async function bookWaiting(tx: Tx, a: Actor, materialIds: string[], now: 
   await lockMaterials(tx, materialIds);
   const waiting = await tx.materialRequisition.findMany({
     where: { wmsStatus: { in: ["SHORT", "WAITING", "READY"] }, status: { in: ["OPEN", "PARTIALLY_ISSUED"] }, lines: { some: { materialId: { in: materialIds } } } },
-    select: { id: true, createdAt: true, lines: { select: { materialId: true } }, workOrder: { select: { priority: true, pjo: { select: { requiredDate: true } } } } },
+    select: { id: true, createdAt: true, lines: { select: { materialId: true } }, workOrder: { select: { priority: true, pjo: { select: { requiredDate: true } } } }, pjo: { select: { priority: true, requiredDate: true } } },
   });
-  const due = (m: (typeof waiting)[number]) => m.workOrder.pjo.requiredDate?.getTime() ?? Number.MAX_SAFE_INTEGER;
-  waiting.sort((x, y) => Number(y.id === first) - Number(x.id === first) || PRIORITY[y.workOrder.priority] - PRIORITY[x.workOrder.priority] || due(x) - due(y) || x.createdAt.getTime() - y.createdAt.getTime());
+  const due = (m: (typeof waiting)[number]) => orderOfMrs(m).requiredDate?.getTime() ?? Number.MAX_SAFE_INTEGER;
+  const rank = (m: (typeof waiting)[number]) => PRIORITY[(m.workOrder ?? m.pjo!).priority];
+  waiting.sort((x, y) => Number(y.id === first) - Number(x.id === first) || rank(y) - rank(x) || due(x) - due(y) || x.createdAt.getTime() - y.createdAt.getTime());
   for (const m of waiting) {
     await bookMrs(tx, m.id);
     await refreshMrs(tx, a, m.id, now);
@@ -130,6 +132,30 @@ export async function bookWaiting(tx: Tx, a: Actor, materialIds: string[], now: 
 export async function sendToWms(tx: Tx, a: Actor, mrs: { id: string; mrsNo: string }, now: Date) {
   await tx.materialRequisition.update({ where: { id: mrs.id }, data: { wmsStatus: "REQUESTED" } });
   await logTransfer(tx, a, { from: "MES", to: "WMS", message: "Material requested", source: { type: "material_requisition", id: mrs.id, ref: mrs.mrsNo } }, now);
+}
+
+/** The quantities of an MRS changed (its order is still a draft): what is booked too much goes back, what is missing is booked. */
+export async function requestChanged(tx: Tx, a: Actor, mrsId: string, now: Date) {
+  const mrs = await tx.materialRequisition.findUniqueOrThrow({ where: { id: mrsId }, select: { mrsNo: true, wmsStatus: true, lines: { select: { id: true, materialId: true, requestedQty: true, issuedQty: true } } } });
+  if (!mrs.wmsStatus) return;
+  await logTransfer(tx, a, { from: "MES", to: "WMS", message: "Quantity changed", source: { type: "material_requisition", id: mrsId, ref: mrs.mrsNo } }, now);
+  if (mrs.wmsStatus === "REQUESTED") return;
+  const materials = mrs.lines.map((l) => l.materialId);
+  await lockMaterials(tx, materials);
+  for (const l of mrs.lines) {
+    const bookings = await tx.demoBooking.findMany({ where: { mrsLineId: l.id }, orderBy: { lot: { receivedAt: "desc" } } });
+    let over = bookings.reduce((s, b) => s.plus(b.qty), ZERO).minus(maxQ(D(l.requestedQty).minus(l.issuedQty), ZERO));
+    for (const b of bookings) {
+      if (!over.greaterThan(0)) break;
+      const back = minQ(over, D(b.qty));
+      await tx.demoStockLot.update({ where: { id: b.lotId }, data: { bookedQty: { decrement: back } } });
+      if (back.equals(b.qty)) await tx.demoBooking.delete({ where: { id: b.id } });
+      else await tx.demoBooking.update({ where: { id: b.id }, data: { qty: { decrement: back } } });
+      over = over.minus(back);
+    }
+  }
+  await bookWaiting(tx, a, materials, now);
+  await refreshMrs(tx, a, mrsId, now);
 }
 
 export async function lockRequest(tx: Tx, mrsId: string) {

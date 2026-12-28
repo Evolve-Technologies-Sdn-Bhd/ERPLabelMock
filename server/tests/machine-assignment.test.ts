@@ -50,7 +50,7 @@ const step = async (id: string) => {
 };
 const order = async (bomId: string, orderQty = 6000) => (await planner.post("/planning/production-job-orders", { bomId, orderQty, uom: "PCS" }).expect(201)).body.data.id as string;
 const assign = (id: string, machineId: string | null, by = planner) => by.put(`/planning/production-job-orders/${id}/machines`, { machines: [{ seq: 1, machineId }] });
-const release = (id: string, body: object = {}) => planner.post(`/planning/production-job-orders/${id}/release`, body);
+const release = (id: string, body: object = {}) => planner.post(`/planning/production-job-orders/${id}/release`, { materialReason: "Material follows", ...body });
 /** A new plan, as Replan makes it: the machine of the job. */
 async function replan(pjoId: string) {
   // The plan only takes orders whose material is out.

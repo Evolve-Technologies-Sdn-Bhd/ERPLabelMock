@@ -358,6 +358,13 @@ its server tests run in four parts, each with its own MySQL, so they need nothin
   delivery check and the machine-down notification ask for a machine change. Only a machine change or a cut queue on another machine moves it. A step without a
   machine at release is left to the schedule, like samples and older split orders. The list has Available machines and Assigned machine, each with its filter.
   `server/tests/machine-assignment.test.ts`.
+- **MRS from the draft on, material checked again at release (2026-12-28, user request):** order of the flow: Part Code, quotation, Master Card, sales order, draft
+  Production Job Order (machine category, assigned machine and MRS, also on the printed order), release, production. The MRS of a one-job order is made with the draft and
+  sent to the WMS (`syncOrderMrs()`, `planning/material.service.ts`): `pjoId` set, `workOrderId` null until the release gives it the job. The WMS may check, book and buy; **nothing is issued before
+  the release** (`PJO_NOT_RELEASED`). It follows the order's quantity (over-booking goes back, `requestChanged()`), another label = a new MRS, cancelling gives the stock back. The order of an MRS: `orderOfMrs()` /
+  `mrsOfOrder()` (`wms/mrs-order.ts`), never `workOrder.pjo`. Samples and split orders make their MRS as before. At release `orderMaterial()` compares the need with what is booked for it or free: short **and** starting or due within
+  24 hours (`startsOrDueSoon()`; due tomorrow counts) = `MATERIAL_NOT_READY` until the planner gives a later start date (`startDate`, no plan starts it before, Put first lifts it; the dialog suggests that day's machines, `GET …/release-check`) or a
+  reason (audit trail). More time left = only shown. The start gate is unchanged: no job starts without material. `server/tests/draft-material.test.ts`.
 - **A Job Order step belongs to a machine (2026-12-09, user request):**
   `machine-lock.ts` is the one rule: started / confirmed at release / moved → that machine; in the
   applied plan → the planned machine; else the machines ticked on the Master Card, or its category. Any other

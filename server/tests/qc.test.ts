@@ -333,6 +333,38 @@ describe("label templates", () => {
     expect(made).toMatchObject({ artworkRevision: "01", options: { title: "Fragile", barcodeText: false, fields: { qty: { size: "fullLarge" } } }, fields: ["woNo", "artworkRevision", "qty", "cartonNo"] });
   });
 
+  it("reprints in the default template of today and keeps the no., quantity and values", async () => {
+    const a = w.admin;
+    const tpl = async (code: string, heightMm: number, fields: string[], extra = {}) =>
+      (await a.post("/qc/label-templates", { code, name: code, widthMm: 100, heightMm, fields, barcode: "QR", barcodeField: "labelNo", ...extra }).expect(201)).body.data;
+    const old = await tpl("OLD", 75, ["woNo", "qty"]);
+    const lot = (await w.insp.post("/qc/oqc", { workOrderId: w.woId, qty: 300 }).expect(201)).body.data;
+    await w.insp.post(`/qc/inspections/${lot.id}/check-out`, { results: [{ index: 0, pass: true }, { index: 1, value: 50 }] }).expect(200);
+    const { ids } = (await w.insp.post("/qc/labels", { inspectionId: lot.id, templateId: old.id, totalQty: 100, qtyPerCarton: 50, destination: "DELIVERY" }).expect(201)).body.data;
+    const look = async (query = "&forPrint=yes") => (await w.sup.get(`/qc/labels?ids=${ids.join(",")}${query}`).expect(200)).body.data.map((l: { data: Record<string, unknown> }) => l.data);
+    const [made] = await look("");
+    // As a label from before the customer's form: it has no such entries; the first label only.
+    const { poSoNo: _p, deliveryAddress: _d, soRemark: _s, qcCheckedBy: _q, ...before } = made;
+    await t.db.shippingLabel.update({ where: { id: ids[0] }, data: { data: { ...before, productName: "Old name" } as never } });
+    await tpl("NEW", 100, ["productName", "qty", "poSoNo", "deliveryAddress", "soRemark"], { isDefault: true });
+
+    // Not printed yet: the look it was made with.
+    expect(await look()).toMatchObject([{ heightMm: 75, fields: ["woNo", "qty"] }, { heightMm: 75 }]);
+    await w.insp.post("/qc/labels/print", { ids }).expect(200);
+
+    // Issued on a delivery order, and the order changed since: only what the label never had is filled.
+    await t.db.deliveryOrder.updateMany({ data: { address: "Lot 12, Rawang", status: "ISSUED" } });
+    await t.db.productionJobOrder.updateMany({ data: { soItemRemark: "Urgent" } });
+    const [first, second] = await look();
+    expect(first).toMatchObject({ heightMm: 100, fields: ["productName", "qty", "poSoNo", "deliveryAddress", "soRemark"], labelNo: made.labelNo, barcodeValue: made.labelNo, qty: made.qty, cartonNo: "1 / 2", packedDate: made.packedDate, productName: "Old name", poSoNo: "PO-77 / -", deliveryAddress: "Lot 12, Rawang", soRemark: "Urgent" });
+    expect(second).toMatchObject({ heightMm: 100, soRemark: null, deliveryAddress: null });
+
+    await w.sup.post("/qc/labels/print", { ids: [ids[0]], reason: "New format" }).expect(200);
+    expect((await t.db.auditLog.findFirstOrThrow({ where: { action: "LABEL_REPRINTED" } })).next).toMatchObject({ template: "NEW" });
+    // The label itself stays as it was made.
+    expect((await look(""))[0]).toMatchObject({ heightMm: 75, fields: ["woNo", "qty"] });
+  });
+
   it("fills the customer's shipping label form: PO / SO no., address, SO remark and who checked the lot", async () => {
     const a = w.admin;
     const fields = ["customerName", "poSoNo", "deliveryAddress", "soRemark", "qcCheckedBy"];

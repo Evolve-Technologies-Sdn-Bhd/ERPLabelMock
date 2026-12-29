@@ -188,10 +188,12 @@ its server tests run in four parts, each with its own MySQL, so they need nothin
   `web/src/modules/labels/config.ts` (keep them the same). `LabelPaper` is the only
   drawing of a label (black on white, text as large as fits), `printLabels()` the only
   way to print one. Machine / Job Order barcodes always hold the scanned code.
-  Shipping labels freeze values and look when made.
+  Shipping labels freeze values and look when made. **A reprint takes the look of the default template of today** (2026-12-28, user request): `reprintData()`
+  (`qc/label-reprint.ts`, `GET /qc/labels?forPrint=yes`); no., quantity and frozen values stay, only an entry the label never had is filled from the order.
   **Shipping label format (2026-12-28, user request):** the customer's own form on 100 × 100 mm, template `SHIP-100` (default): layout `FORM` (`options.layout`:
   title, one box, a "caption : value" line per field, QR bottom left; a field of size half prints small beside it). An empty entry keeps its caption.
   QC checked by = who checked the lot out of OQC (employee no., else name), blank for a skipped lot; the QR holds the label no.
+  Making labels: Qty per carton starts as the Total to label and follows it until typed (2026-12-28, user request); the Master Card packing is only a hint.
 - **One dashboard per module (2026-12-24, user request):** only MES calls it **Production Whiteboard** (`/`); Core (`/master-data`), Sales (`/sales`),
   WMS (`/wms`) and Configuration (`/system`) have a page **Dashboard**, first in their menu; Purchase gets one with its pages. All are listed in
   `DASHBOARDS` (`web/src/modules/dashboards/sources.tsx`: API path, permission, sections); `AreaDashboard` draws the pages, `components/dashboard.tsx`
@@ -580,7 +582,7 @@ its server tests run in four parts, each with its own MySQL, so they need nothin
   the machine is never taken from the plan or the pinned handheld, and a machine screen opens only on its own label (`scannedMachine`, `MachineGate`; forgotten on the start screen).
   Material: EPC, or Material Code then the lot (`UnitScan`, `GET …/handheld/lines/:id/unit/:code` refuses the barcode of anything else). Backup in `ScanBox`: "Can't scan" = the whole
   code typed with a reason, "The unit has no label" = a reason; both are kept in the audit trail (`CODE_TYPED`, `POST …/handheld/typed`) before going on. Reasons, defects, quantities and
-  results stay chosen. A waiting IQC / OQC lot opens by its inspection no. (barcode of the printed report) or, at OQC, its Job Order. Still tapped: the material search when a lot is received (nothing of ours is on it yet). The web journeys (`InHandheld` = false) still choose.
+  results stay chosen. A waiting IQC / OQC lot opens by its inspection no. (barcode of the printed report) or, at OQC, its Job Order. A Job Order with every process done never asks for a machine: the start screen opens its OQC (waiting lot, else offer it, else the latest result; `oqc` in the scan answer). Still tapped: the material search when a lot is received (nothing of ours is on it yet). The web journeys (`InHandheld` = false) still choose.
   New notification = say its handheld screen in `links.ts`. Not built (needs the user's decision): badge / PIN sign-in, saving on the device while offline.
 - **Frontend:** call the API only through `api` (`web/src/lib/api.ts`, adds
   CSRF + device id). Auth state only in `useAuth()` (memory, not persisted).

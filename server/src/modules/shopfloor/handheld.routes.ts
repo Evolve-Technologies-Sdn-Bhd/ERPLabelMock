@@ -9,6 +9,7 @@ import { hasPermission, requireUser } from "../../middleware/context";
 import { MACHINE_WORK } from "../access/catalog";
 import { plannedMachines } from "./machine-lock";
 import { recordAudit } from "../audit/audit.service";
+import { oqcAvailability } from "../qc/inspection.service";
 import { openStops } from "./downtime.service";
 import { idempotent } from "./session.service";
 
@@ -23,6 +24,18 @@ const MATERIAL = ["planning.mrs.issue", "shopfloor.material.issue", "planning.mr
 export function handheldRoutes(deps: Deps) {
   const r = Router();
   const { db } = deps;
+
+  /** Every process done: no machine is left to scan, OQC is next. Its lots waiting, whether output is left to offer, and its latest lot; null = still in production. */
+  const oqcOf = async (wo: { id: string; status: string; processes: { status: string }[] }) => {
+    if (!wo.processes.length || wo.processes.some((p) => p.status !== "COMPLETED")) return null;
+    const lots = await db.qcInspection.findMany({ where: { type: "OQC", workOrderId: wo.id }, orderBy: [{ checkedInAt: "desc" }, { inspNo: "desc" }], select: { id: true, status: true } });
+    const { available } = await oqcAvailability(db, wo.id);
+    return {
+      open: lots.filter((l) => l.status === "IN_INSPECTION" || l.status === "PENDING_DISPOSITION").map((l) => l.id),
+      offer: wo.status !== "CANCELLED" && available.greaterThan(0),
+      latest: lots[0]?.id ?? null,
+    };
+  };
 
   /** What a scanned code is. Whole codes only, never a part of one. */
   r.get("/scan/:code", HANDHELD, async (req, res) => {
@@ -39,7 +52,7 @@ export function handheldRoutes(deps: Deps) {
       return void res.json(ok({ kind: "machine", id: machine.id, code: machine.code }));
     }
 
-    const wo = await db.workOrder.findUnique({ where: { woNo: code }, select: { id: true, woNo: true, processes: { orderBy: { seq: "asc" }, select: { id: true, status: true, assignedMachineId: true } } } });
+    const wo = await db.workOrder.findUnique({ where: { woNo: code }, select: { id: true, woNo: true, status: true, processes: { orderBy: { seq: "asc" }, select: { id: true, status: true, assignedMachineId: true } } } });
     if (wo) {
       // Where the job is: running now, else the machine its next step belongs to. Several or none = scan the machine.
       const running = await db.productionSession.findMany({ where: { workOrderId: wo.id, status: "RUNNING" }, select: { machineId: true, operatorId: true } });
@@ -47,7 +60,7 @@ export function handheldRoutes(deps: Deps) {
       const planned = step && !step.assignedMachineId ? ((await plannedMachines(db, [step.id])).get(step.id) ?? []) : [];
       const mine = running.find((s) => s.operatorId === user.id);
       const machineId = mine?.machineId ?? (running.length === 1 ? running[0]!.machineId : null) ?? (running.length ? null : (step?.assignedMachineId ?? (planned.length === 1 ? planned[0]!.id : null)));
-      return void res.json(ok({ kind: "job", id: wo.id, code: wo.woNo, machineId, running: running.some((s) => s.machineId === machineId) }));
+      return void res.json(ok({ kind: "job", id: wo.id, code: wo.woNo, machineId, running: running.some((s) => s.machineId === machineId), oqc: await oqcOf(wo) }));
     }
 
     const mrs = await db.materialRequisition.findUnique({ where: { mrsNo: code }, select: { id: true, mrsNo: true } });

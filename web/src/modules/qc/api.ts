@@ -201,7 +201,7 @@ export interface ReadyLot {
   releasedQty: string;
   labelledQty: string;
   remainingQty: string;
-  /** From the Master Card (labels per roll × rolls per carton); null = not on the card. */
+  /** From the Master Card (labels per roll × rolls per carton), shown as a hint, never filled in; null = not on the card. */
   suggestedPerCarton?: string | null;
 }
 
@@ -229,7 +229,7 @@ export const useInspection = (id: string) => useQuery({ queryKey: ["qc", "inspec
 export const useOqcCandidates = (q: string, enabled = true) => useQuery({ queryKey: ["qc", "oqc-candidates", q], queryFn: () => api.get<OqcCandidate[]>(`/qc/oqc-candidates${qs({ q })}`), enabled });
 export const useReadyLots = (enabled = true) => useQuery({ queryKey: ["qc", "labels-ready"], queryFn: () => api.get<ReadyLot[]>("/qc/labels/ready"), enabled });
 export const useLabelSummary = () => useQuery({ queryKey: ["qc", "labels-summary"], queryFn: () => api.get<LabelSummary>("/qc/labels/summary") });
-export const useLabels = (p: { page: number; q?: string; status?: string; printed?: "yes" | "no"; ids?: string; pageSize?: number }) =>
+export const useLabels = (p: { page: number; q?: string; status?: string; printed?: "yes" | "no"; ids?: string; /** As they print now: a reprint in the default template of today. */ forPrint?: "yes"; pageSize?: number }) =>
   useQuery({ queryKey: ["qc", "labels", p], queryFn: () => api.list<ShippingLabelRow>(`/qc/labels${qs(p)}`), placeholderData: (prev) => prev });
 
 /** Mutation that refreshes every QC query afterwards. */

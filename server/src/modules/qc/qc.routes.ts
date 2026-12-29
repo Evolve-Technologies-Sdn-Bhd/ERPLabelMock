@@ -17,15 +17,16 @@ import type { Actor } from "../planning/orders.service";
 import { idempotentIf, optionalTxnId, SHOPFLOOR_TX } from "../shopfloor/session.service";
 import * as svc from "./inspection.service";
 import { deliveryAddress, sendCartons, takeBack } from "../sales/delivery-order.service";
-import { LABEL_FIELDS, type ShippingField } from "./label-fields";
+import type { ShippingField } from "./label-fields";
+import { defaultShippingTemplate, formValues, LABEL_ORDER, labelCustomer, labelLook, reprintData } from "./label-reprint";
 import { checkUoms } from "../masterdata/references.routes";
 import { codeContains, BOM_CODE, partCodeOf } from "../bom/art-no";
 
 /**
  * IQC / OQC Check In / Check Out and Shipping Labels (mounted at /qc).
  * Labels come only from OQC lots that passed, were accepted or skipped OQC, up to the
- * released quantity; printed values are frozen per label. A reprint needs
- * qc.label.reprint and a reason; voiding needs a reason.
+ * released quantity; printed values are frozen per label. A reprint takes the look of the
+ * default template of today (label-reprint.ts) and needs qc.label.reprint and a reason; voiding needs a reason.
  */
 const qty = z.union([z.number(), z.string()]).refine((v) => isQtyInput(v) && Number(v) > 0, "Enter a quantity greater than 0 (max 4 decimals)");
 const optQty = z.union([z.number(), z.string(), z.null()]).optional().transform((v) => (v === null || v === undefined || String(v).trim() === "" ? null : v)).refine((v) => v === null || isQtyInput(v), "Enter a quantity (max 4 decimals)");
@@ -279,7 +280,7 @@ export function qcRoutes(deps: Deps) {
     printed: by.moment((r) => ({ lastPrintedAt: r })),
   });
   r.get("/labels", requireAnyPermission("qc.label.view", "qc.label.generate"), async (req, res) => {
-    const f = query(req, z.object({ page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(500).default(25), q: z.string().trim().max(60).optional(), status: z.enum(["ACTIVE", "VOID"]).optional(), printed: z.enum(["yes", "no"]).optional(), ids: z.string().max(20000).optional() }));
+    const f = query(req, z.object({ page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(500).default(25), q: z.string().trim().max(60).optional(), status: z.enum(["ACTIVE", "VOID"]).optional(), printed: z.enum(["yes", "no"]).optional(), ids: z.string().max(20000).optional(), forPrint: z.enum(["yes"]).optional() }));
     const ids = f.ids ? f.ids.split(",").filter(Boolean).slice(0, 500) : null;
     const base: Prisma.ShippingLabelWhereInput = {
       ...(ids ? { id: { in: ids } } : {}),
@@ -293,9 +294,11 @@ export function qcRoutes(deps: Deps) {
       db.shippingLabel.count({ where }),
       db.shippingLabel.findMany({ where, orderBy: [{ inspection: { inspNo: "desc" } }, { cartonNo: "asc" }, { createdAt: "asc" }] /* newest lot first, its cartons 1/n, 2/n … in order */, skip: (f.page - 1) * f.pageSize, take: f.pageSize, include: { inspection: { select: { id: true, inspNo: true } }, template: { select: { code: true, name: true } }, deliveryOrder: { select: { id: true, doNo: true, status: true } } } }),
     ]);
+    // forPrint: labels printed before come as a reprint prints them.
+    const reprint = f.forPrint ? await reprintData(db, rows.map((l) => l.id)) : null;
     res.json(
       ok(
-        rows.map((l) => ({ id: l.id, labelNo: l.labelNo, cartonNo: l.cartonNo, cartonCount: l.cartonCount, qty: q(l.qty), uom: l.uom, status: l.status, printCount: l.printCount, lastPrintedAt: l.lastPrintedAt, voidReason: l.voidReason, data: l.data, inspection: l.inspection, template: l.template, destination: l.destination, deliveryOrder: l.deliveryOrder, createdAt: l.createdAt })),
+        rows.map((l) => ({ id: l.id, labelNo: l.labelNo, cartonNo: l.cartonNo, cartonCount: l.cartonCount, qty: q(l.qty), uom: l.uom, status: l.status, printCount: l.printCount, lastPrintedAt: l.lastPrintedAt, voidReason: l.voidReason, data: reprint?.get(l.id) ?? l.data, inspection: l.inspection, template: l.template, destination: l.destination, deliveryOrder: l.deliveryOrder, createdAt: l.createdAt })),
         pageMeta(f.page, f.pageSize, total),
       ),
     );
@@ -370,7 +373,7 @@ export function qcRoutes(deps: Deps) {
         where: { id: input.inspectionId },
         include: {
           labels: { where: { status: "ACTIVE" }, select: { qty: true } },
-          workOrder: { include: { pjo: { include: { bom: { select: BOM_CODE }, artworkRevision: { select: { labelDescription: true, revisionNo: true } }, product: { select: { productCode: true, name: true, customerName: true, customerPartNo: true } }, masterCardRevision: { select: { spec: true } }, salesOrderLine: { select: { id: true } } } } } },
+          workOrder: { include: { pjo: { include: LABEL_ORDER } } },
         },
       });
       if (!insp || insp.type !== "OQC") throw errors.validation([{ path: "inspectionId", message: "Choose an OQC lot" }]);
@@ -390,9 +393,6 @@ export function qcRoutes(deps: Deps) {
       const spec = (pjo.masterCardRevision?.spec ?? {}) as { endUser?: string | null; supplierCode?: string | null; labelsPerRoll?: number | null; customerPartCode?: string | null; customerCode?: string | null };
       // A sample order keeps the customer name in customerRef and the request no. in productRef.
       const sample = pjo.kind === "SAMPLE";
-      const checker = insp.checkedOutById ? await tx.user.findUnique({ where: { id: insp.checkedOutById }, select: { employeeNo: true, fullName: true } }) : null;
-      // Same PO no. as the Production Order sheet: an order by hand may keep it in customerRef.
-      const poNo = pjo.customerPoRef ?? (pjo.salesOrderLine || sample ? null : pjo.customerRef);
       const company = await tx.documentSetting.findUnique({ where: { id: "company" }, select: { companyName: true } });
       const base: Partial<Record<ShippingField, string | null>> = {
         customerName: pjo.product?.customerName ?? (sample ? pjo.customerRef : null),
@@ -410,11 +410,7 @@ export function qcRoutes(deps: Deps) {
         woNo: wo.woNo,
         lotNo: insp.inspNo,
         packedDate: dayKey(now),
-        poSoNo: poNo || pjo.salesOrderRef ? `${poNo || "-"} / ${pjo.salesOrderRef || "-"}` : null,
-        deliveryAddress: await deliveryAddress(tx, input.destination, pjo.id, { code: spec.customerCode, name: pjo.product?.customerName }),
-        soRemark: pjo.soItemRemark,
-        // Who checked the lot out of OQC, by employee no.; nobody for a skipped lot.
-        qcCheckedBy: insp.status === "SKIPPED" ? null : (checker?.employeeNo ?? checker?.fullName ?? null),
+        ...(await formValues(tx, insp, pjo, () => deliveryAddress(tx, input.destination, pjo.id, labelCustomer(pjo)))),
         // Nobody inspected a skipped lot: no name on the label.
         inspector: insp.status === "SKIPPED" ? null : user.fullName,
       };
@@ -423,9 +419,8 @@ export function qcRoutes(deps: Deps) {
         const cartonQty = c < cartons ? per : total.minus(per.times(cartons - 1));
         const labelNo = await nextNumber(tx, "LBL", now);
         const data: Record<string, string | null> = { ...base, labelNo, qty: `${q(cartonQty)} ${insp.uom}`, cartonNo: `${c} / ${cartons}` };
-        const fields = (template.fields as string[]).filter((k) => (LABEL_FIELDS.SHIPPING as readonly string[]).includes(k));
         const l = await tx.shippingLabel.create({
-          data: { labelNo, inspectionId: insp.id, templateId: template.id, cartonNo: c, cartonCount: cartons, qty: cartonQty, uom: insp.uom, data: { ...data, fields, barcode: template.barcode, barcodeValue: data[template.barcodeField] ?? labelNo, widthMm: template.widthMm, heightMm: template.heightMm, options: template.options, companyName: company?.companyName ?? null } as Prisma.InputJsonValue, destination: input.destination, createdById: user.id },
+          data: { labelNo, inspectionId: insp.id, templateId: template.id, cartonNo: c, cartonCount: cartons, qty: cartonQty, uom: insp.uom, data: { ...data, ...labelLook(template, data, labelNo), companyName: company?.companyName ?? null } as Prisma.InputJsonValue, destination: input.destination, createdById: user.id },
         });
         made.push(l);
       }
@@ -450,10 +445,11 @@ export function qcRoutes(deps: Deps) {
         if (!hasPermission(user, "qc.label.reprint")) throw errors.forbidden("Reprinting needs the reprint permission.");
         if (!input.reason) throw errors.validation([{ path: "reason", message: "Give the reason for the reprint" }]);
       } else if (!hasPermission(user, "qc.label.print")) throw errors.forbidden();
+      const template = reprints.length ? await defaultShippingTemplate(tx) : null;
       const now = deps.now();
       await tx.shippingLabel.updateMany({ where: { id: { in: input.ids } }, data: { printCount: { increment: 1 }, lastPrintedAt: now } });
       for (const l of reprints) {
-        await recordAudit(tx, req.ctx, { module: "qc", action: "LABEL_REPRINTED", entityType: "shipping_label", entityId: l.id, recordRef: l.labelNo, previous: { printCount: l.printCount }, next: { printCount: l.printCount + 1 }, remarks: input.reason });
+        await recordAudit(tx, req.ctx, { module: "qc", action: "LABEL_REPRINTED", entityType: "shipping_label", entityId: l.id, recordRef: l.labelNo, previous: { printCount: l.printCount }, next: { printCount: l.printCount + 1, ...(template ? { template: template.code } : {}) }, remarks: input.reason });
       }
       return { printed: labels.length, reprinted: reprints.length };
     });

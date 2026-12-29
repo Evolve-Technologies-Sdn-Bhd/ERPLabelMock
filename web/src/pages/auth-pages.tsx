@@ -84,14 +84,14 @@ export function LoginPage() {
   };
 
   return (
-    <AuthLayout title="Sign in" description="Use the username your administrator gave you.">
+    <AuthLayout title="Sign in" description="Use your username or employee no.">
       <form onSubmit={submit} className="space-y-5" noValidate>
         {error && error.issues.length === 0 && (
           <p role="alert" className="flex items-start gap-2 rounded-xl bg-danger-soft px-4 py-3 text-sm text-danger">
             <CircleAlert className="mt-0.5 size-4 shrink-0" /> {error.message}
           </p>
         )}
-        <Field label="Username" error={error?.field("username")}>
+        <Field label="Username or employee no." error={error?.field("username")}>
           {(p) => <Input {...p} className="h-11" autoComplete="username" autoFocus value={username} onChange={(e) => setUsername(e.target.value)} />}
         </Field>
         <Field label="Password" error={error?.field("password")}>

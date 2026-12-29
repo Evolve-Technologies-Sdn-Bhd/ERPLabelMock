@@ -16,7 +16,8 @@ const IP_WINDOW_MS = 5 * 60_000;
 
 
 const loginSchema = z.object({
-  username: z.string().trim().min(1, "Enter your username").max(50),
+  /** The username or the employee no. */
+  username: z.string().trim().min(1, "Enter your username or employee no.").max(50),
   password: z.string().min(1, "Enter your password").max(200),
 });
 
@@ -65,15 +66,18 @@ export function authRoutes(deps: Deps) {
     if (!allowIp(req.ip ?? "unknown")) throw errors.tooMany();
     const input = body(req, loginSchema);
     const now = deps.now();
-    const user = await db.user.findUnique({ where: { username: input.username } });
+    // The username goes first, so a username always opens its own account.
+    const user =
+      (await db.user.findUnique({ where: { username: input.username } })) ??
+      (await db.user.findUnique({ where: { employeeNo: input.username } }));
     // Same message for every failure so usernames can't be probed.
-    const refused = errors.unauthenticated("The username or password is incorrect.");
+    const refused = errors.unauthenticated("The username, employee no. or password is incorrect.");
 
     if (!user) {
       await hasher.hash(input.password); // keep timing similar
       await recordAudit(db, req.ctx, {
         module: "auth", action: "LOGIN_FAILED", entityType: "user", recordRef: input.username, result: "DENIED",
-        remarks: "Unknown username",
+        remarks: "Unknown username or employee no.",
       });
       throw refused;
     }

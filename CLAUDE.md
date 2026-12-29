@@ -570,6 +570,8 @@ its server tests run in four parts, each with its own MySQL, so they need nothin
   making or cancelling an MRS stays `planning.mrs.issue`.
 - **Same rules for desktop and handheld:** one backend service per action;
   handheld screens are separate mobile-first UI over the same API.
+- **Sign-in (2026-12-29, user request):** username or employee no., handheld and desktop (`POST /auth/login`, field `username`; the username is looked up first).
+  One user's username is never another user's employee no. (`checkUnique()`, `users.routes.ts`). `server/tests/auth.test.ts`.
 - **Handheld look and logic (2026-12-24, user request: match the web):** `web/src/modules/handheld`. Every screen is built from `ui.tsx`
   (`Panel`, `RowButton`, `Tile`, `FormScreen`, `Actions` = the bar at the bottom …), never its own boxes; `shell.tsx` = header, sign-in, menu.
   Start screen: one scan field for every barcode (`GET /shopfloor/handheld/scan/:code`, whole codes only) and at most five buttons; every list (own work, what waits, the tasks of an area) is one step in on `/hh/module/:id`, never on the start screen

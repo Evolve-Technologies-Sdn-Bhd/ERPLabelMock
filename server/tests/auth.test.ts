@@ -29,6 +29,41 @@ describe("authentication", () => {
     expect(JSON.stringify(rows, (_k, v) => (typeof v === "bigint" ? v.toString() : v))).not.toContain("wrong");
   });
 
+  it("signs in with the employee no. too, on the same account", async () => {
+    const user = await t.createUser("ali", ["PRODUCTION_OPERATOR"]);
+    await t.db.user.update({ where: { id: user.id }, data: { employeeNo: "E-1001" } });
+    const api = await t.login("E-1001");
+    const me = await api.get("/auth/me").expect(200);
+    expect(me.body.data.user.username).toBe("ali");
+
+    // Wrong passwords count together, whichever of the two was typed
+    for (let i = 0; i < 5; i++) await t.anonymous.post("/auth/login", { username: i % 2 ? "ali" : "E-1001", password: "bad" }).expect(401);
+    const locked = await t.anonymous.post("/auth/login", { username: "E-1001", password: TEST_PASSWORD });
+    expect(locked.body.code).toBe("ACCOUNT_LOCKED");
+  });
+
+  it("opens the account of the username when another user has it as employee no.", async () => {
+    await t.createUser("1002");
+    const other = await t.createUser("siti");
+    await t.db.user.update({ where: { id: other.id }, data: { employeeNo: "1002" } });
+    const me = await (await t.login("1002")).get("/auth/me").expect(200);
+    expect(me.body.data.user.username).toBe("1002");
+  });
+
+  it("refuses a username that is another user's employee no., and the other way round", async () => {
+    await t.createAdmin();
+    const api = await t.login("admin");
+    const make = (username: string, employeeNo: string | null) =>
+      api.post("/users", { username, fullName: username, email: null, employeeNo, password: TEST_PASSWORD, roleIds: [] });
+    // Their own username as employee no. is fine
+    const own = await make("2001", "2001").expect(201);
+    await make("ahmad", "2002").expect(201);
+    expect((await make("2002", null).expect(422)).body.issues).toEqual([expect.objectContaining({ path: "username" })]);
+    await make("3001", null).expect(201);
+    const crossed = await api.patch(`/users/${own.body.data.id}`, { employeeNo: "3001" }).expect(422);
+    expect(crossed.body.issues).toEqual([expect.objectContaining({ path: "employeeNo" })]);
+  });
+
   it("locks the account after 5 failed attempts and unlocks after 15 minutes", async () => {
     await t.createUser("op1", ["PRODUCTION_OPERATOR"]);
     for (let i = 0; i < 5; i++) await t.anonymous.post("/auth/login", { username: "op1", password: "bad" }).expect(401);

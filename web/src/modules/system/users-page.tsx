@@ -215,7 +215,7 @@ function UserDialog({ user, roles, onClose }: { user: UserRow | null; roles: Rol
       open
       onClose={onClose}
       title={user ? `Edit ${user.username}` : "New user"}
-      description={user ? undefined : "The user signs in with the username and must choose their own password at first sign-in."}
+      description={user ? undefined : "The user signs in with the username or employee no. and must choose their own password at first sign-in."}
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>

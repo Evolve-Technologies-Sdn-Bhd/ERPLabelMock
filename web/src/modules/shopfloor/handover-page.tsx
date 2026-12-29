@@ -91,7 +91,7 @@ export function ShiftHandoverPage() {
         empty={<p className="px-4 py-12 text-center text-sm text-muted">No shift handovers found.</p>}
       />
       {writing && <WriteDialog onClose={() => setWriting(false)} />}
-      {open && <HandoverDialog h={open} record={record} onClose={() => setOpen(null)} />}
+      {open && <HandoverDialog h={open} mayReceive={can("shopfloor.handover.receive")} onClose={() => setOpen(null)} />}
     </>
   );
 }
@@ -166,7 +166,7 @@ function WriteDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-function HandoverDialog({ h, record, onClose }: { h: Handover; record: boolean; onClose: () => void }) {
+function HandoverDialog({ h, mayReceive, onClose }: { h: Handover; mayReceive: boolean; onClose: () => void }) {
   const [receiving, setReceiving] = useState(false);
   const [note, setNote] = useState("");
   if (receiving)
@@ -189,7 +189,7 @@ function HandoverDialog({ h, record, onClose }: { h: Handover; record: boolean; 
       footer={
         <>
           <Button onClick={onClose}>Close</Button>
-          {record && !h.receivedAt && !h.mine && (
+          {mayReceive && !h.receivedAt && !h.mine && (
             <Button variant="primary" onClick={() => setReceiving(true)}>
               Receive
             </Button>

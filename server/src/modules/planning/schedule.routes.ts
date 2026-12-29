@@ -104,7 +104,7 @@ export function scheduleRoutes(deps: Deps) {
   r.get("/schedule/settings", VIEW, async (_req, res) => {
     res.json(ok(await scheduleSettings(db)));
   });
-  r.patch("/schedule/settings", requirePermission("planning.schedule.manage"), async (req, res) => {
+  r.patch("/schedule/settings", requirePermission("planning.schedule.settings"), async (req, res) => {
     const input = changes(req, settingsSchema.partial());
     res.json(ok(await db.$transaction((tx) => saveScheduleSettings(tx, req.ctx, requireUser(req), input))));
   });

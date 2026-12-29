@@ -20,7 +20,7 @@ const ORDER = { select: { pjoNo: true, requiredDate: true, bom: { select: BOM_CO
 const CONFIG_CHANGES = [
   { permission: "system.users.view", page: "users", entities: ["user"] },
   { permission: "system.roles.view", page: "roles", entities: ["role"] },
-  { permission: "system.documents.manage", page: "document-templates", entities: ["document_template", "document_setting"] },
+  { permission: "system.documents.view", page: "document-templates", entities: ["document_template", "document_setting"] },
   { permission: "qc.label.template.view", page: "label-templates", entities: ["label_template"] },
 ] as const;
 
@@ -128,7 +128,7 @@ export function areaDashboardRoutes(deps: Deps) {
   });
 
   // ----- Configuration --------------------------------------------------------
-  r.get("/configuration", requireAnyPermission("system.users.view", "system.roles.view", "system.audit.view", "system.documents.manage", "qc.label.template.view"), async (req, res) => {
+  r.get("/configuration", requireAnyPermission("system.users.view", "system.roles.view", "system.audit.view", "system.documents.view", "qc.label.template.view"), async (req, res) => {
     const can = (key: string) => requireUser(req).permissions.has(key);
     const now = deps.now();
     const users = async () => {
@@ -154,7 +154,7 @@ export function areaDashboardRoutes(deps: Deps) {
       can("system.users.view") ? users() : undefined,
       can("system.roles.view") ? roles() : undefined,
       can("system.audit.view") ? db.auditLog.count({ where: { module: "auth", result: "DENIED", occurredAt: { gte: dayRange(dayKey(now)).start } } }) : undefined,
-      can("system.documents.manage") ? db.documentTemplate.count({ where: { status: "ACTIVE" } }) : undefined,
+      can("system.documents.view") ? db.documentTemplate.count({ where: { status: "ACTIVE" } }) : undefined,
       can("qc.label.template.view") ? db.labelTemplate.count({ where: { status: "ACTIVE" } }) : undefined,
       // Never the old and new values: those belong to the Audit Trail. Signing in and out is not a change.
       seen.length

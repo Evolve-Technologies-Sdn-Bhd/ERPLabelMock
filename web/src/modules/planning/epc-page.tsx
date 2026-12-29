@@ -156,7 +156,7 @@ export function EpcPage() {
       {printing ? (
         <EpcLabels units={printing} onClose={() => (setPrinting(null), setPicked([]))} />
       ) : (
-        get("epc") && <EpcDialog key={get("epc")} id={get("epc")} manage={manage} onPrint={(e) => setPrinting([e])} onClose={() => set({ epc: "", page: get("page") })} />
+        get("epc") && <EpcDialog key={get("epc")} id={get("epc")} mayVoid={can("planning.epc.void")} onPrint={(e) => setPrinting([e])} onClose={() => set({ epc: "", page: get("page") })} />
       )}
     </>
   );
@@ -253,7 +253,7 @@ function NewEpcDialog({ onClose, onCreated }: { onClose: () => void; onCreated: 
   );
 }
 
-function EpcDialog({ id, manage, onPrint, onClose }: { id: string; manage: boolean; onPrint: (e: Epc) => void; onClose: () => void }) {
+function EpcDialog({ id, mayVoid, onPrint, onClose }: { id: string; mayVoid: boolean; onPrint: (e: Epc) => void; onClose: () => void }) {
   const qc = useQueryClient();
   const found = useQuery({ queryKey: ["epc", "detail", id], queryFn: () => api.get<EpcDetail>(`/epc/${id}`) });
   const [voiding, setVoiding] = useState(false);
@@ -301,7 +301,7 @@ function EpcDialog({ id, manage, onPrint, onClose }: { id: string; manage: boole
       title={e.epcNo}
       footer={
         <>
-          {manage && e.status === "AVAILABLE" && <Button onClick={() => setVoiding(true)}>Void</Button>}
+          {mayVoid && e.status === "AVAILABLE" && <Button onClick={() => setVoiding(true)}>Void</Button>}
           {e.status !== "VOID" && (
             <Button variant="primary" icon={<Printer className="size-4" />} onClick={() => onPrint(e)}>
               Print label

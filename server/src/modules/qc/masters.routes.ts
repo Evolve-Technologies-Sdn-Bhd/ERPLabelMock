@@ -122,7 +122,7 @@ export function qcMasterRoutes(deps: Deps) {
     });
     res.json(ok(rows.map(({ _count, ...d }) => ({ ...d, findingCount: _count.findings }))));
   });
-  r.post("/defects", requirePermission("qc.defect.manage"), async (req, res) => {
+  r.post("/defects", requirePermission("qc.defect.create"), async (req, res) => {
     const user = requireUser(req);
     const input = body(req, defectSchema);
     if (!input.appliesIqc && !input.appliesOqc && !input.appliesProduction) throw errors.validation([{ path: "appliesIqc", message: "Choose IQC, OQC or production" }]);
@@ -150,7 +150,7 @@ export function qcMasterRoutes(deps: Deps) {
     });
     res.json(ok(row));
   });
-  r.put("/defects/:id/status", requirePermission("qc.defect.manage"), async (req, res) => {
+  r.put("/defects/:id/status", requirePermission("qc.defect.status"), async (req, res) => {
     const user = requireUser(req);
     const { id } = params(req, idParam);
     const { status } = body(req, statusSchema);
@@ -184,7 +184,7 @@ export function qcMasterRoutes(deps: Deps) {
     const spec = f.workOrderId ? await jobCardSpec(db, f.workOrderId) : undefined;
     res.json(ok(rows.map(({ _count, ...t }) => ({ ...t, items: spec === undefined ? t.items : withCardTargets(t.items as unknown as TemplateItem[], spec), inspectionCount: _count.inspections + _count.processInspections }))));
   });
-  r.post("/inspection-templates", requirePermission("qc.template.manage"), async (req, res) => {
+  r.post("/inspection-templates", requirePermission("qc.template.create"), async (req, res) => {
     const user = requireUser(req);
     const input = body(req, inspTemplateSchema);
     needLimits(input.type, input.items);
@@ -219,7 +219,7 @@ export function qcMasterRoutes(deps: Deps) {
     });
     res.json(ok(row));
   });
-  r.put("/inspection-templates/:id/status", requirePermission("qc.template.manage"), async (req, res) => {
+  r.put("/inspection-templates/:id/status", requirePermission("qc.template.status"), async (req, res) => {
     const user = requireUser(req);
     const { id } = params(req, idParam);
     const { status } = body(req, statusSchema);
@@ -239,7 +239,7 @@ export function qcMasterRoutes(deps: Deps) {
     const f = query(req, z.object({ status: z.enum(["ACTIVE", "INACTIVE"]).optional(), type: z.enum(LABEL_TYPES).optional() }));
     res.json(ok(await db.labelTemplate.findMany({ where: { ...(f.status ? { status: f.status } : {}), ...(f.type ? { type: f.type } : {}) }, orderBy: [{ isDefault: "desc" }, { code: "asc" }] })));
   });
-  r.post("/label-templates", requirePermission("qc.label.template.manage"), async (req, res) => {
+  r.post("/label-templates", requirePermission("qc.label.template.create"), async (req, res) => {
     const user = requireUser(req);
     const input = body(req, labelTemplateSchema);
     const barcodeField = input.barcodeField ?? SCAN_FIELD[input.type] ?? "labelNo";
@@ -280,7 +280,7 @@ export function qcMasterRoutes(deps: Deps) {
     });
     res.json(ok(row));
   });
-  r.put("/label-templates/:id/status", requirePermission("qc.label.template.manage"), async (req, res) => {
+  r.put("/label-templates/:id/status", requirePermission("qc.label.template.status"), async (req, res) => {
     const user = requireUser(req);
     const { id } = params(req, idParam);
     const { status } = body(req, statusSchema);

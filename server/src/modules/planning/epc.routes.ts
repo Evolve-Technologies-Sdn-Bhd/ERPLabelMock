@@ -134,7 +134,7 @@ export function epcRoutes(deps: Deps) {
     res.status(result.replayed ? 200 : 201).json(ok({ ...result, units }));
   });
 
-  r.post("/:id/void", MANAGE, async (req, res) => {
+  r.post("/:id/void", requirePermission("planning.epc.void"), async (req, res) => {
     const { id } = params(req, idParam);
     const { reason } = body(req, z.object({ reason: z.string().trim().min(1, "Say why").max(500) }));
     await db.$transaction((tx) => voidEpc(tx, actor(req), id, reason, deps.now()));

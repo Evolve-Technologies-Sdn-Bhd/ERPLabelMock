@@ -123,7 +123,6 @@ export function SalesOrderDetailPage() {
   if (order.isPending) return <LoadingState />;
   if (order.error) return <ErrorState error={order.error} onRetry={() => void order.refetch()} />;
   const x = order.data;
-  const manage = can("sales.order.manage");
   const waiting = x.status === "CANCELLED" ? 0 : x.lines.filter((l) => !l.pjo || l.pjo.status === "CANCELLED").length;
   const released = x.lines.some((l) => l.pjo && l.pjo.status !== "DRAFT" && l.pjo.status !== "CANCELLED");
   const close = () => setDialog(null);
@@ -134,13 +133,11 @@ export function SalesOrderDetailPage() {
         description={x.customerName}
         crumbs={[{ label: "Sales" }, { label: "Sales order", to: LIST }, { label: x.soNo }]}
         actions={
-          manage && (
-            <>
-              {x.status !== "CANCELLED" && !released && <Button onClick={() => setDialog("cancel")}>Cancel order</Button>}
-              {x.status === "DRAFT" && <Button onClick={() => navigate(`${LIST}/${x.id}/edit`)}>Edit</Button>}
-              {waiting > 0 && <Button variant="primary" icon={<Send className="size-4" />} onClick={() => setDialog("send")}>Send to production</Button>}
-            </>
-          )
+          <>
+              {can("sales.order.cancel") && x.status !== "CANCELLED" && !released && <Button onClick={() => setDialog("cancel")}>Cancel order</Button>}
+              {can("sales.order.edit") && x.status === "DRAFT" && <Button onClick={() => navigate(`${LIST}/${x.id}/edit`)}>Edit</Button>}
+              {can("sales.order.send") && waiting > 0 && <Button variant="primary" icon={<Send className="size-4" />} onClick={() => setDialog("send")}>Send to production</Button>}
+          </>
         }
       />
       <DemoNote>{x.status === "CONFIRMED" ? "The production status below comes live from the MES. The dates are an estimate, not the planner's schedule." : "This window stands in for the Sales module."}</DemoNote>

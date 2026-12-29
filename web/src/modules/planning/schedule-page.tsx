@@ -93,15 +93,15 @@ function ScheduleBoard() {
           </Button>
         )}
         <div className="flex-1" />
+        {can("planning.schedule.settings") && (
+          <Button icon={<Settings2 className="size-4" />} onClick={() => setSettings(true)}>
+            Settings
+          </Button>
+        )}
         {can("planning.schedule.manage") && (
-          <>
-            <Button icon={<Settings2 className="size-4" />} onClick={() => setSettings(true)}>
-              Settings
-            </Button>
             <Button variant="primary" icon={<Wand2 className="size-4" />} loading={replan.pending} onClick={replan.start}>
               Replan
             </Button>
-          </>
         )}
       </div>
 

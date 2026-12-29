@@ -104,7 +104,7 @@ export function capacityRoutes(deps: Deps) {
   });
 
   /** Replaces the machine's speeds (processes left out have no speed). */
-  r.put("/machines/:id/rates", requirePermission("core.machine.manage"), async (req, res) => {
+  r.put("/machines/:id/rates", requirePermission("core.machine.speed"), async (req, res) => {
     const user = requireUser(req);
     const { id } = params(req, idParam);
     const { rates } = body(req, z.object({ rates: z.array(rateSchema).max(50) }));
@@ -174,7 +174,7 @@ export function capacityRoutes(deps: Deps) {
     if (bad.length) throw errors.validation(bad.map(([i, message]) => ({ path: `breaks.${i}.start`, message })));
   }
 
-  r.post("/shifts", MANAGE, async (req, res) => {
+  r.post("/shifts", requirePermission("core.calendar.create"), async (req, res) => {
     const user = requireUser(req);
     const input = body(req, shiftSchema);
     const row = await db.$transaction(async (tx) => {
@@ -206,7 +206,7 @@ export function capacityRoutes(deps: Deps) {
     res.json(ok(row));
   });
 
-  r.put("/shifts/:id/status", MANAGE, async (req, res) => {
+  r.put("/shifts/:id/status", requirePermission("core.calendar.status"), async (req, res) => {
     const user = requireUser(req);
     const { id } = params(req, idParam);
     const { status } = body(req, z.object({ status: z.enum(["ACTIVE", "INACTIVE"]) }));
@@ -238,7 +238,7 @@ export function capacityRoutes(deps: Deps) {
   });
 
   const dayParam = z.object({ day: z.string().regex(DAY_KEY, "YYYY-MM-DD") });
-  r.put("/calendar/days/:day", MANAGE, async (req, res) => {
+  r.put("/calendar/days/:day", requirePermission("core.calendar.day"), async (req, res) => {
     const user = requireUser(req);
     const { day } = params(req, dayParam);
     const input = body(
@@ -270,7 +270,7 @@ export function capacityRoutes(deps: Deps) {
   });
 
   /** Back to the normal weekly pattern for that day. */
-  r.delete("/calendar/days/:day", MANAGE, async (req, res) => {
+  r.delete("/calendar/days/:day", requirePermission("core.calendar.day"), async (req, res) => {
     const { day } = params(req, dayParam);
     await db.$transaction(async (tx) => {
       const before = await tx.plantCalendarDay.findUnique({ where: { day: dateColumn(day) } });

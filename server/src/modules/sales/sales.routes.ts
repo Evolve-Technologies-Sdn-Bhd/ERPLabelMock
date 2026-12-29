@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { Deps } from "../../deps";
 import { body, changes, idParam, ok, pageMeta, params, query } from "../../lib/http";
 import { isQtyInput } from "../../lib/qty";
-import { requirePermission } from "../../middleware/auth";
+import { requireAnyPermission, requirePermission } from "../../middleware/auth";
 import { requireUser } from "../../middleware/context";
 import { uomCode } from "../bom/uom";
 import { checkUoms } from "../masterdata/references.routes";
@@ -93,30 +93,30 @@ export function salesRoutes(deps: Deps) {
     const x = await db.$transaction((tx) => quotes.createQuotation(tx, actor(req), input, deps.now()));
     res.status(201).json(ok({ id: x.id, quotationNo: x.quotationNo }));
   });
-  r.put("/quotations/:id", requirePermission("sales.quotation.manage"), async (req, res) => {
+  r.put("/quotations/:id", requirePermission("sales.quotation.edit"), async (req, res) => {
     const { id } = params(req, idParam);
     const input = body(req, quotationSchema);
     await units(input);
     await db.$transaction((tx) => quotes.updateQuotation(tx, actor(req), id, input));
     res.json(ok({ id }));
   });
-  r.post("/quotations/:id/issue", requirePermission("sales.quotation.manage"), async (req, res) => {
+  r.post("/quotations/:id/issue", requirePermission("sales.quotation.issue"), async (req, res) => {
     const { id } = params(req, idParam);
     await db.$transaction((tx) => quotes.issueQuotation(tx, actor(req), id, deps.now()));
     res.json(ok({ status: "ISSUED" }));
   });
-  r.post("/quotations/:id/revise", requirePermission("sales.quotation.manage"), async (req, res) => {
+  r.post("/quotations/:id/revise", requirePermission("sales.quotation.revise"), async (req, res) => {
     const { id } = params(req, idParam);
     const x = await db.$transaction((tx) => quotes.reviseQuotation(tx, actor(req), id, deps.now()));
     res.status(201).json(ok({ id: x.id, revisionNo: x.revisionNo }));
   });
-  r.post("/quotations/:id/cancel", requirePermission("sales.quotation.manage"), async (req, res) => {
+  r.post("/quotations/:id/cancel", requirePermission("sales.quotation.cancel"), async (req, res) => {
     const { id } = params(req, idParam);
     const input = body(req, reason);
     await db.$transaction((tx) => quotes.cancelQuotation(tx, actor(req), id, input.reason));
     res.json(ok({ status: "CANCELLED" }));
   });
-  r.post("/quotations/:id/transfer", requirePermission("sales.quotation.manage"), async (req, res) => {
+  r.post("/quotations/:id/transfer", requirePermission("sales.quotation.transfer"), async (req, res) => {
     const { id } = params(req, idParam);
     res.json(ok(await db.$transaction((tx) => quotes.transferToMasterCard(tx, actor(req), id, deps.now()), { timeout: 30_000 })));
   });
@@ -128,7 +128,7 @@ export function salesRoutes(deps: Deps) {
     res.json(ok((await orders.customerLabels(db, f.customerId)).map(({ quoted: _q, ...l }) => l)));
   });
   /** When production can be ready with these quantities; nothing is stored. */
-  r.post("/delivery-dates", requirePermission("sales.order.manage"), async (req, res) => {
+  r.post("/delivery-dates", requireAnyPermission("sales.order.manage", "sales.order.edit"), async (req, res) => {
     const input = body(req, z.object({ lines: z.array(z.object({ bomId: z.uuid(), quantity: qty })).min(1).max(50) }));
     res.json(ok(await suggestDelivery(db, deps.now(), input.lines, true)));
   });
@@ -147,14 +147,14 @@ export function salesRoutes(deps: Deps) {
     const x = await db.$transaction((tx) => orders.createSalesOrder(tx, actor(req), input, ready, deps.now()));
     res.status(201).json(ok({ id: x.id, soNo: x.soNo }));
   });
-  r.put("/orders/:id", requirePermission("sales.order.manage"), async (req, res) => {
+  r.put("/orders/:id", requirePermission("sales.order.edit"), async (req, res) => {
     const { id } = params(req, idParam);
     const input = body(req, orderSchema);
     const ready = await suggestDelivery(db, deps.now(), input.lines);
     await db.$transaction((tx) => orders.updateSalesOrder(tx, actor(req), id, input, ready, deps.now()));
     res.json(ok({ id }));
   });
-  r.post("/orders/:id/send", requirePermission("sales.order.manage"), async (req, res) => {
+  r.post("/orders/:id/send", requirePermission("sales.order.send"), async (req, res) => {
     const { id } = params(req, idParam);
     const lines = await orders.linesToSend(db, id);
     const dates = lines.length ? await suggestDelivery(db, deps.now(), lines.map((l) => ({ bomId: l.bomId, quantity: l.quantity.toString() }))) : [];
@@ -163,7 +163,7 @@ export function salesRoutes(deps: Deps) {
     await estimate();
     res.json(ok({ status: "CONFIRMED", productionJobOrders: made }));
   });
-  r.post("/orders/:id/cancel", requirePermission("sales.order.manage"), async (req, res) => {
+  r.post("/orders/:id/cancel", requirePermission("sales.order.cancel"), async (req, res) => {
     const { id } = params(req, idParam);
     const input = body(req, reason);
     await db.$transaction((tx) => orders.cancelSalesOrder(tx, actor(req), id, input.reason, deps.now()), SHOPFLOOR_TX);
@@ -187,12 +187,12 @@ export function salesRoutes(deps: Deps) {
     await db.$transaction((tx) => deliveries.updateDelivery(tx, actor(req), id, input), SHOPFLOOR_TX);
     res.json(ok({ id }));
   });
-  r.post("/delivery-orders/:id/issue", requirePermission("sales.delivery.manage"), async (req, res) => {
+  r.post("/delivery-orders/:id/issue", requirePermission("sales.delivery.issue"), async (req, res) => {
     const { id } = params(req, idParam);
     await db.$transaction((tx) => deliveries.issueDelivery(tx, actor(req), id, deps.now()), SHOPFLOOR_TX);
     res.json(ok({ status: "ISSUED" }));
   });
-  r.post("/delivery-orders/:id/cancel", requirePermission("sales.delivery.manage"), async (req, res) => {
+  r.post("/delivery-orders/:id/cancel", requirePermission("sales.delivery.cancel"), async (req, res) => {
     const { id } = params(req, idParam);
     const input = body(req, reason);
     res.json(ok({ status: "CANCELLED", ...(await db.$transaction((tx) => deliveries.cancelDelivery(tx, actor(req), id, input.reason, deps.now()), SHOPFLOOR_TX)) }));

@@ -556,7 +556,9 @@ export function MrsListPage() {
               </button>
             )}
             <div className="flex-1" />
-            {can("planning.mrs.issue") && (
+            {/* Every page of the list as it is filtered now, in one document for the store (user request 2026-12-28). */}
+            <PrintDocumentButton type="MRS_PICK_LIST" id={qs({ q, status, activeJob, ...filters.query })} label="Print pick list" />
+            {can("planning.mrs.create") && (
               <Button icon={<Plus className="size-4" />} onClick={() => setCreating(true)}>
                 New MRS
               </Button>
@@ -592,15 +594,15 @@ export function MrsDetailPage() {
         actions={
           <>
             <PrintDocumentButton type="MRS" id={m.id} />
-            {open && can("planning.mrs.issue") ? (
+            {open ? (
             <>
-              {m.workOrder && m.lines.some((l) => Number(l.remainingToIssue) > 0) && (
+              {can("planning.mrs.issue") && m.workOrder && m.lines.some((l) => Number(l.remainingToIssue) > 0) && (
                 <Link to={`/planning/material-requisition-sheet/issue?mrs=${m.id}`}>
                   <Button variant="primary">Issue material</Button>
                 </Link>
               )}
-              {!m.wmsStatus && m.lines.some((l) => Number(l.remainingToIssue) > 0) && <Button loading={send.isPending} onClick={() => send.mutate(undefined, { onSuccess: () => toast.success(`${m.mrsNo} sent to the WMS.`), onError: (e) => toast.error(e.message) })}>Send to WMS</Button>}
-              {m.transactions.length === 0 && <Button onClick={() => setCancelling(true)}>Cancel MRS</Button>}
+              {can("planning.mrs.send") && !m.wmsStatus && m.lines.some((l) => Number(l.remainingToIssue) > 0) && <Button loading={send.isPending} onClick={() => send.mutate(undefined, { onSuccess: () => toast.success(`${m.mrsNo} sent to the WMS.`), onError: (e) => toast.error(e.message) })}>Send to WMS</Button>}
+              {can("planning.mrs.cancel") && m.transactions.length === 0 && <Button onClick={() => setCancelling(true)}>Cancel MRS</Button>}
             </>
           ) : null}
           </>
@@ -856,7 +858,7 @@ export function ReasonsTab({ category }: { category: ReasonCategory }) {
   const manage = can("planning.reason.manage");
   return (
     <Card title="Reasons">
-      {manage && (
+      {can("planning.reason.create") && (
         <form
           className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end"
           noValidate

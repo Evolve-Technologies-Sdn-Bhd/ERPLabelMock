@@ -131,7 +131,7 @@ export function MachineDowntimePage() {
   const { can } = useAuth();
   const [reporting, setReporting] = useState(false);
   const [params, setParams] = useSearchParams();
-  const stops = can("shopfloor.output.view");
+  const stops = can("shopfloor.downtime.view");
   const tab = stops && params.get("tab") === "stops" ? "stops" : "breakdowns";
   const open = (id: "breakdowns" | "stops") => setParams(withParams({ tab: id === "stops" ? id : null }));
   return (
@@ -142,7 +142,7 @@ export function MachineDowntimePage() {
         crumbs={[{ label: "Shopfloor" }, { label: "Machine Downtime" }]}
         actions={
           can("shopfloor.breakdown.report") &&
-          can("shopfloor.output.view") && (
+          can("shopfloor.downtime.view") && (
             <Button variant="primary" onClick={() => setReporting(true)}>
               Report breakdown
             </Button>
@@ -268,7 +268,7 @@ function MachineBoard() {
                 </div>
                 <div className="mt-auto flex flex-wrap items-center justify-between gap-1">
                   <StatusBadge kind="machine" value={m.status} />
-                  {can("shopfloor.breakdown.release") && (
+                  {can("shopfloor.machine.status") && (
                     <Button size="sm" variant="ghost" onClick={() => setStatusFor(m)} aria-label={`Set status of ${m.code}`}>
                       Set status
                     </Button>
@@ -470,7 +470,7 @@ export function OutputSummary() {
 }
 
 function Breakdowns() {
-  const { can } = useAuth();
+  const { can, canAny } = useAuth();
   const [status, setStatus] = useState("open");
   const [page, setPage] = useState(1);
   const filters = useColumnFilters("breakdowns", () => setPage(1));
@@ -511,7 +511,7 @@ function Breakdowns() {
         </div>
       ),
     },
-    ...(can("shopfloor.breakdown.release")
+    ...(canAny("shopfloor.breakdown.expected", "shopfloor.breakdown.repair", "shopfloor.breakdown.release")
       ? [
           {
             key: "a",
@@ -520,17 +520,21 @@ function Breakdowns() {
             cell: (b: Breakdown) =>
               b.status === "RESOLVED" ? null : (
                 <div className="flex flex-wrap justify-end gap-1">
-                  <Button size="sm" onClick={() => setActing({ b, kind: "estimate" })}>
-                    Repair time
-                  </Button>
-                  {b.status === "OPEN" && (
+                  {can("shopfloor.breakdown.expected") && (
+                    <Button size="sm" onClick={() => setActing({ b, kind: "estimate" })}>
+                      Repair time
+                    </Button>
+                  )}
+                  {can("shopfloor.breakdown.repair") && b.status === "OPEN" && (
                     <Button size="sm" onClick={() => setActing({ b, kind: "maintenance" })}>
                       Start maintenance
                     </Button>
                   )}
-                  <Button size="sm" variant="primary" onClick={() => setActing({ b, kind: "release" })}>
-                    Release machine
-                  </Button>
+                  {can("shopfloor.breakdown.release") && (
+                    <Button size="sm" variant="primary" onClick={() => setActing({ b, kind: "release" })}>
+                      Release machine
+                    </Button>
+                  )}
                 </div>
               ),
           },

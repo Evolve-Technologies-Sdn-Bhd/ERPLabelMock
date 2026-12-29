@@ -6,6 +6,7 @@ import { body, idParam, ok, params } from "../../lib/http";
 import { q } from "../../lib/qty";
 import { requireAnyPermission, requirePermission } from "../../middleware/auth";
 import { hasPermission, requireUser } from "../../middleware/context";
+import { MACHINE_WORK } from "../access/catalog";
 import { plannedMachines } from "./machine-lock";
 import { recordAudit } from "../audit/audit.service";
 import { openStops } from "./downtime.service";
@@ -34,7 +35,7 @@ export function handheldRoutes(deps: Deps) {
 
     const machine = await db.machine.findUnique({ where: { code }, select: { id: true, code: true } });
     if (machine) {
-      allow(may("shopfloor.output.record"), "machine");
+      allow(may(...MACHINE_WORK), "machine");
       return void res.json(ok({ kind: "machine", id: machine.id, code: machine.code }));
     }
 
@@ -139,7 +140,7 @@ export function handheldRoutes(deps: Deps) {
       }),
       openStops(db),
       can("shopfloor.machine.change.approve") ? db.machineChange.count({ where: { status: "PENDING" } }) : 0,
-      can("shopfloor.handover.record") ? db.shiftHandover.count({ where: { receivedAt: null, givenById: { not: user.id } } }) : 0,
+      can("shopfloor.handover.receive") ? db.shiftHandover.count({ where: { receivedAt: null, givenById: { not: user.id } } }) : 0,
       lots("IQC"),
       lots("OQC"),
     ]);

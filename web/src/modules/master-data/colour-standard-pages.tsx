@@ -94,7 +94,7 @@ export function ColourStandardListPage() {
         description="Agreed colours: L*a*b* target, how it was measured, the substrate and the ΔE2000 tolerance."
         crumbs={[{ label: "Master Data" }, { label: "Colour Standard Master" }]}
         actions={
-          can("qc.colour.manage") && (
+          can("qc.colour.create") && (
             <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setCreating(true)}>
               New colour standard
             </Button>
@@ -134,7 +134,6 @@ export function ColourStandardListPage() {
 export function ColourStandardDetailPage() {
   const { id = "" } = useParams();
   const { can } = useAuth();
-  const manage = can("qc.colour.manage");
   const standard = useColourStandard(id);
   const [dialog, setDialog] = useState<"revise" | "edit" | "status" | null>(null);
   if (standard.isPending) return <LoadingState />;
@@ -149,17 +148,15 @@ export function ColourStandardDetailPage() {
         description={s.name}
         crumbs={[{ label: "Master Data" }, { label: "Colour Standard Master", to: LIST }, { label: s.code }]}
         actions={
-          manage && (
-            <>
-              <Button onClick={() => setDialog("status")}>{active ? "Retire" : "Reactivate"}</Button>
-              <Button onClick={() => setDialog("edit")}>Edit details</Button>
-              {active && (
+          <>
+              {can("qc.colour.status") && <Button onClick={() => setDialog("status")}>{active ? "Retire" : "Reactivate"}</Button>}
+              {can("qc.colour.manage") && <Button onClick={() => setDialog("edit")}>Edit details</Button>}
+              {active && can("qc.colour.revise") && (
                 <Button variant="primary" onClick={() => setDialog("revise")}>
                   Change target
                 </Button>
               )}
-            </>
-          )
+          </>
         }
       />
       <div className="grid items-start gap-4 lg:grid-cols-2">

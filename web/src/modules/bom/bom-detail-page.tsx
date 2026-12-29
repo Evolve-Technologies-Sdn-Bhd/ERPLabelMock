@@ -47,7 +47,7 @@ function WithoutCard({ bom }: { bom: BomDetail }) {
           <p className="font-bold">No Master Card yet</p>
           <p className="text-sm">{active ? "Create it from this Part Code: its artwork and materials are used as they are." : "Activate the Part Code first."}</p>
         </div>
-        {active && can("bom.product.manage") && can("bom.material.manage") && <LinkButton to={`/bom/new-product?parent=${bom.id}`}>Create Master Card</LinkButton>}
+        {active && can("bom.product.create") && can("bom.material.create") && <LinkButton to={`/bom/new-product?parent=${bom.id}`}>Create Master Card</LinkButton>}
       </div>
       <Tabs<PartCodeView>
         value={tab}

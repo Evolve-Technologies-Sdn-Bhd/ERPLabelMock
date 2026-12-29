@@ -52,7 +52,7 @@ export function wmsRoutes(deps: Deps) {
   const actor = (req: Request): Actor => ({ user: requireUser(req), ctx: req.ctx });
 
   // ----- Material requests (MRS) --------------------------------------------
-  r.get("/requests", requirePermission("wms.view"), async (req, res) => {
+  r.get("/requests", requirePermission("wms.request.view"), async (req, res) => {
     const f = query(req, listSchema);
     const status = statusIn(f.status, ["REQUESTED", "SHORT", "WAITING", "READY", "RELEASED"] as const);
     const where: Prisma.MaterialRequisitionWhereInput = {
@@ -84,14 +84,14 @@ export function wmsRoutes(deps: Deps) {
       ),
     );
   });
-  r.get("/requests/:id", requirePermission("wms.view"), async (req, res) => {
+  r.get("/requests/:id", requirePermission("wms.request.view"), async (req, res) => {
     const { id } = params(req, idParam);
     const m = await db.materialRequisition.findUnique({ where: { id }, include: ORDER });
     if (!m?.wmsStatus) throw errors.notFound("Material request");
     const pjo = orderOfMrs(m);
     res.json(ok({ id, mrsNo: m.mrsNo, status: m.status, wmsStatus: m.wmsStatus, createdAt: m.createdAt, pjo: { id: pjo.id, pjoNo: pjo.pjoNo, requiredDate: pjo.requiredDate }, draftOrder: pjo.status === "DRAFT", priority: (m.workOrder ?? m.pjo!).priority, partCode: partCodeOf(pjo.bom), labelDescription: pjo.artworkRevision.labelDescription, ...(await requestView(db, id)) }));
   });
-  r.post("/requests/:id/check", requirePermission("wms.stock.manage"), async (req, res) => {
+  r.post("/requests/:id/check", requirePermission("wms.request.check"), async (req, res) => {
     const { id } = params(req, idParam);
     const { status } = await db.$transaction((tx) => checkStock(tx, actor(req), id, deps.now()), SHOPFLOOR_TX);
     await autoSchedule(deps, req);
@@ -104,7 +104,7 @@ export function wmsRoutes(deps: Deps) {
   });
 
   // ----- Stock ----------------------------------------------------------------
-  r.get("/stock", requirePermission("wms.view"), async (req, res) => {
+  r.get("/stock", requirePermission("wms.stock.view"), async (req, res) => {
     const f = query(req, listSchema);
     const status = statusIn(f.status, ["QC_HOLD", "AVAILABLE", "REJECTED"] as const);
     const where: Prisma.DemoStockLotWhereInput = {
@@ -153,14 +153,14 @@ export function wmsRoutes(deps: Deps) {
   });
 
   /** Labelled cartons kept in stock. */
-  r.get("/finished-goods", requirePermission("wms.view"), async (req, res) => {
+  r.get("/finished-goods", requirePermission("wms.finished.view"), async (req, res) => {
     const f = query(req, listSchema.omit({ status: true }));
     const { total, rows } = await finishedStock(db, f);
     res.json(ok(rows, pageMeta(f.page, f.pageSize, total)));
   });
 
   // ----- Purchase requests ------------------------------------------------------
-  r.get("/purchase-requests", requirePermission("wms.view"), async (req, res) => {
+  r.get("/purchase-requests", requirePermission("wms.pr.view"), async (req, res) => {
     const f = query(req, listSchema);
     const status = statusIn(f.status, ["OPEN", "PARTIALLY_RECEIVED", "RECEIVED", "CANCELLED"] as const);
     const where: Prisma.PurchaseRequestWhereInput = {
@@ -178,7 +178,7 @@ export function wmsRoutes(deps: Deps) {
       ),
     );
   });
-  r.get("/purchase-requests/:id", requirePermission("wms.view"), async (req, res) => {
+  r.get("/purchase-requests/:id", requirePermission("wms.pr.view"), async (req, res) => {
     const { id } = params(req, idParam);
     const p = await db.purchaseRequest.findUnique({ where: { id }, include: { mrs: { select: { id: true, mrsNo: true, ...ORDER } }, lines: { orderBy: { lineNo: "asc" }, include: { material: { select: { code: true, description: true, requireIqc: true } }, lots: { orderBy: { receivedAt: "asc" } } } } } });
     if (!p) throw errors.notFound("Purchase request");
@@ -211,14 +211,14 @@ export function wmsRoutes(deps: Deps) {
       }),
     );
   });
-  r.post("/purchase-requests/:id/receive", requirePermission("wms.stock.manage"), async (req, res) => {
+  r.post("/purchase-requests/:id/receive", requirePermission("wms.pr.receive"), async (req, res) => {
     const { id } = params(req, idParam);
     const input = body(req, z.object({ lines: z.array(z.object({ lineId: z.uuid(), qty, lotRef })).min(1, "Enter what was received").max(100) }));
     const { epcIds, ...received } = await db.$transaction((tx) => receive.receivePr(tx, actor(req), id, input, deps.now()), SHOPFLOOR_TX);
     await autoSchedule(deps, req);
     res.json(ok({ ...received, epcs: await epcUnits(db, epcIds) }));
   });
-  r.post("/purchase-requests/:id/cancel", requirePermission("wms.pr.manage"), async (req, res) => {
+  r.post("/purchase-requests/:id/cancel", requirePermission("wms.pr.cancel"), async (req, res) => {
     const { id } = params(req, idParam);
     const { reason } = body(req, z.object({ reason: z.string().trim().max(500).nullish().transform((v) => v || null) }));
     await db.$transaction((tx) => receive.cancelPr(tx, actor(req), id, reason, deps.now()), SHOPFLOOR_TX);

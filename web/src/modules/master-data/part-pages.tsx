@@ -79,7 +79,7 @@ const toggleColumn = <T,>(can: boolean, onToggle: (row: T) => void, status: (row
 
 export function PartCategoryPage() {
   const { can } = useAuth();
-  const manage = can(MANAGE);
+  const manage = can("core.partcategory.manage");
   const list = usePartCategories();
   const [editing, setEditing] = useState<PartCategory | "new" | null>(null);
   const [toggling, setToggling] = useState<PartCategory | null>(null);
@@ -89,7 +89,7 @@ export function PartCategoryPage() {
     { key: "kind", header: "Kind", cell: (c) => PART_KIND_LABEL[c.kind] },
     { key: "count", header: "Groups / Parts", hideOnMobile: true, cell: (c) => <span className="tabular-nums">{c.groupCount} / {c.partCount}</span> },
     { key: "status", header: "Status", cell: (c) => <StatusBadge kind="record" value={c.status} /> },
-    ...toggleColumn<PartCategory>(manage, setToggling, (c) => c.status),
+    ...toggleColumn<PartCategory>(can("core.partcategory.status"), setToggling, (c) => c.status),
   ];
   return (
     <>
@@ -98,7 +98,7 @@ export function PartCategoryPage() {
         description="What a part is, such as label stock, ink or core. The kind decides which fields its parts have."
         crumbs={[{ label: "Master Data" }, { label: "Product Category Master" }]}
         actions={
-          manage && (
+          can("core.partcategory.create") && (
             <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setEditing("new")}>
               New category
             </Button>
@@ -186,7 +186,7 @@ function CategoryDialog({ category, onClose }: { category: PartCategory | null; 
 
 export function PartGroupPage() {
   const { can } = useAuth();
-  const manage = can(MANAGE);
+  const manage = can("core.partgroup.manage");
   const { params, set } = useParams();
   const categoryId = params.get("categoryId") ?? "";
   const categories = usePartCategories();
@@ -199,7 +199,7 @@ export function PartGroupPage() {
     { key: "cat", header: "Category", cell: (g) => <span>{g.category.name}</span> },
     { key: "count", header: "Parts", hideOnMobile: true, cell: (g) => <span className="tabular-nums">{g.partCount}</span> },
     { key: "status", header: "Status", cell: (g) => <StatusBadge kind="record" value={g.status} /> },
-    ...toggleColumn<PartGroup>(manage, setToggling, (g) => g.status),
+    ...toggleColumn<PartGroup>(can("core.partgroup.status"), setToggling, (g) => g.status),
   ];
   return (
     <>
@@ -208,7 +208,7 @@ export function PartGroupPage() {
         description="Finer grouping inside a category, e.g. PP white gloss, PE white, semi-gloss paper under Label stock."
         crumbs={[{ label: "Master Data" }, { label: "Product Group Master" }]}
         actions={
-          manage && (
+          can("core.partgroup.create") && (
             <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setEditing("new")} disabled={!categories.data?.some((c) => c.status === "ACTIVE")}>
               New group
             </Button>
@@ -310,7 +310,6 @@ type ProductList = "materials" | "finished";
 
 export function ProductMasterPage() {
   const { can } = useAuth();
-  const manage = can(MANAGE);
   const navigate = useNavigate();
   const { params, set } = useParams();
   const page = Number(params.get("page") ?? 1);
@@ -360,7 +359,7 @@ export function ProductMasterPage() {
     },
     { key: "rev", header: "Rev", hideOnMobile: true, cell: (m) => <span className="tabular-nums">{m.revisionNo}</span> },
     { key: "status", header: "Status", cell: (m) => (m.obsolete ? <Badge tone="neutral">Obsolete</Badge> : <StatusBadge kind="record" value={m.status} />) },
-    ...toggleColumn<Part>(manage, setToggling, (m) => m.status),
+    ...toggleColumn<Part>(can("bom.material.status"), setToggling, (m) => m.status),
   ];
   // Old links: a finished label starts from its Master Card, any other part from its own journey.
   const wanted = params.get("new");
@@ -432,7 +431,7 @@ export function ProductMasterPage() {
               <option value="INACTIVE">Inactive / obsolete</option>
             </Select>
             <div className="flex-1" />
-            {manage && !finished && (
+            {can("bom.material.create") && !finished && (
               <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => navigate("/master-data/product-master/new")}>
                 New material
               </Button>
@@ -525,7 +524,7 @@ function PartDialog({ part, categories, onClose }: { part: Part; categories: Par
         onClose();
         if (!part.product && r.product) {
           // A finished good that just got its Artwork No.: carry on with its Master Card.
-          if (can("bom.product.manage")) await api.post(`/products/${r.product.id}/cards`).catch(() => undefined);
+          if (can("bom.product.create")) await api.post(`/products/${r.product.id}/cards`).catch(() => undefined);
           toast.success(`${r.code} saved. Continue with its Master Card.`);
           navigate(`/bom/master-card/${r.product.id}`);
           return;

@@ -7,6 +7,7 @@ import { body, ok, query } from "../../lib/http";
 import { D, maxQ, q, ZERO } from "../../lib/qty";
 import { requireAuth } from "../../middleware/auth";
 import { hasPermission, requireUser, type AuthUser } from "../../middleware/context";
+import { MACHINE_WORK } from "../access/catalog";
 import { lineBalances } from "../planning/material.service";
 import { liveForecast } from "../planning/schedule.service";
 import { rejectHold, rejectView } from "../shopfloor/reject-limit";
@@ -304,7 +305,7 @@ export function dashboardBuilder(deps: Deps) {
     }
 
     // ----- Operator: my running sessions ----------------------------------------
-    if (can("shopfloor.output.record")) {
+    if (MACHINE_WORK.some(can)) {
       const mine = await db.productionSession.findMany({
         where: { operatorId: user.id, status: "RUNNING" },
         select: { sessionNo: true, checkInAt: true, goodQty: true, machine: { select: { id: true, code: true } }, workOrder: { select: { id: true, woNo: true, uom: true } }, woProcess: { select: { process: { select: { name: true } } } } },

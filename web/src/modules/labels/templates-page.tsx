@@ -44,7 +44,7 @@ export function LabelTemplatesPage() {
     { key: "fields", header: "Prints", hideOnMobile: true, cell: (t) => <span className="line-clamp-2 max-w-sm text-xs">{t.fields.map((k) => t.options?.fields[k]?.caption || labelFieldName(t.type, k)).join(", ")}</span> },
     { key: "bc", header: "Barcode", hideOnMobile: true, cell: (t) => (t.barcode === "NONE" ? BARCODE_NAME.NONE : `${BARCODE_NAME[t.barcode]}, ${labelFieldName(t.type, t.barcodeField)}`) },
     { key: "status", header: "Status", cell: (t) => <StatusBadge kind="record" value={t.status} /> },
-    ...(manage
+    ...(can("qc.label.template.status")
       ? [
           {
             key: "actions",
@@ -75,7 +75,7 @@ export function LabelTemplatesPage() {
           <>
             <p className="text-sm text-muted">{LABEL_TYPES.find((t) => t.id === type)!.hint}</p>
             <div className="flex-1" />
-            {manage && (
+            {can("qc.label.template.create") && (
               <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setEditing("new")}>
                 New label template
               </Button>

@@ -56,7 +56,6 @@ export function InkBatchPage() {
   const { get, set, page } = useUrlFilters();
   const [adding, setAdding] = useState(false);
   const tab = get("tab") === "formulas" ? "formulas" : "batches";
-  const manage = can("planning.ink.manage");
   const filters = useColumnFilters("inkBatches");
   const p = { page, q: get("q"), left: get("left"), ...filters.query };
   const list = useQuery({ queryKey: ["ink", p], queryFn: () => api.list<Batch>(`/ink/batches${qs(p)}`), placeholderData: (prev) => prev });
@@ -93,7 +92,7 @@ export function InkBatchPage() {
         description="Mixed ink with its components, colour readings and the Job Orders it went to. Ink from stock is still issued on the MRS."
         crumbs={[{ label: "Material" }, { label: "Ink Batch" }]}
         actions={
-          manage && (
+          can(tab === "formulas" ? "planning.ink.formula.create" : "planning.ink.manage") && (
             <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>
               {tab === "formulas" ? "New formula" : "Mix a batch"}
             </Button>
@@ -108,7 +107,7 @@ export function InkBatchPage() {
           { id: "formulas", label: "Formulas" },
         ]}
       />
-      {tab === "formulas" ? <Formulas manage={manage} adding={adding} onClose={() => setAdding(false)} /> : (
+      {tab === "formulas" ? <Formulas adding={adding} onClose={() => setAdding(false)} /> : (
       <DataTable
         columns={columns}
         rows={list.data?.data}
@@ -256,7 +255,6 @@ function MixDialog({ onClose, onDone }: { onClose: () => void; onDone: (id: stri
 export function InkBatchDetailPage() {
   const { id = "" } = useParams();
   const { can } = useAuth();
-  const manage = can("planning.ink.manage");
   const [dialog, setDialog] = useState<MoveType | "READ" | null>(null);
   const found = useQuery({ queryKey: ["ink", "detail", id], queryFn: () => api.get<BatchDetail>(`/ink/batches/${id}`) });
   if (found.isPending) return <LoadingState />;
@@ -270,18 +268,16 @@ export function InkBatchDetailPage() {
         description={b.name}
         crumbs={[{ label: "Material" }, { label: "Ink Batch", to: "/planning/ink-batch" }, { label: b.batchNo }]}
         actions={
-          manage && (
-            <>
-              {b.colour && <Button onClick={() => setDialog("READ")}>Read colour</Button>}
-              {left && <Button onClick={() => setDialog("SCRAP")}>Scrap</Button>}
-              {b.transactions.some((t) => t.type === "ISSUE") && <Button onClick={() => setDialog("RETURN")}>Return</Button>}
-              {left && (
-                <Button variant="primary" onClick={() => setDialog("ISSUE")}>
-                  Issue to a job
-                </Button>
-              )}
-            </>
-          )
+          <>
+            {b.colour && can("planning.ink.reading") && <Button onClick={() => setDialog("READ")}>Read colour</Button>}
+            {left && can("planning.ink.scrap") && <Button onClick={() => setDialog("SCRAP")}>Scrap</Button>}
+            {b.transactions.some((t) => t.type === "ISSUE") && can("planning.ink.return") && <Button onClick={() => setDialog("RETURN")}>Return</Button>}
+            {left && can("planning.ink.issue") && (
+              <Button variant="primary" onClick={() => setDialog("ISSUE")}>
+                Issue to a job
+              </Button>
+            )}
+          </>
         }
       />
       <div className="grid gap-4 lg:grid-cols-2 lg:items-start">

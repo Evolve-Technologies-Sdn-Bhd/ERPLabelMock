@@ -138,14 +138,14 @@ export function OqcFlow({ flow }: { flow: SystemFlow }) {
           {step === "disposition" && i.status === "REWORK" && (
             <Card title="Rework, then reinspect">
               <p className="text-sm">The lot goes back for rework. When it is ready, check it in again for its one reinspection.</p>
-              {can("qc.oqc.inspect") && !i.reinspection && (
+              {can("qc.oqc.reinspect") && !i.reinspection && (
                 <label className="mt-3 block max-w-xs text-sm">
                   <span className="mb-1 block font-medium">Quantity back from rework ({i.uom})</span>
                   <Input inputMode="decimal" value={reworkQty} onChange={(e) => setReworkQty(e.target.value)} placeholder={`${formatQty(i.qty)} (whole lot)`} />
                   <span className="mt-1 block text-xs text-muted">What was sorted out or scrapped during rework is left out. At most {formatQty(i.qty)}.</span>
                 </label>
               )}
-              {can("qc.oqc.inspect") && !i.reinspection && (
+              {can("qc.oqc.reinspect") && !i.reinspection && (
                 <StepNav
                   nextLabel="Check in for reinspection"
                   nextDisabled={busy}

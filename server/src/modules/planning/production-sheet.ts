@@ -42,13 +42,15 @@ export async function productionSheet(db: Db, pjoId: string) {
   ]);
   const customer = p.salesOrderLine?.salesOrder.customer ?? codeCustomer;
 
-  // Machine of a step: where it is, else where it is planned, else the card's default machines.
+  // Per step: the machines it may run on, and the one it is assigned to (else planned on). Not assigned yet = blank, never a guess.
   const route = p.masterCardRevision?.routine?.steps ?? [];
   const cardMachines = (seq: number, processId: string) => onCard(p.masterCardRevision, seq, processId).machineIds;
   const own = (await pjoMachines(db, [pjoId])).get(pjoId) ?? [];
   const draft = p.workOrders.length ? [] : own;
   /** Machine category of a step, as on the order's page. */
   const category = (seq: number, processId: string) => own.find((m) => m.seq === seq && m.processId === processId)?.categories.map((c) => c.code).join(", ") ?? "";
+  /** Same rule as the order's page: the machines ticked on the Master Card, else its category. A split order has only the ticked ones here. */
+  const available = (seq: number, processId: string) => own.find((m) => m.seq === seq && m.processId === processId)?.available.map((m) => m.code) ?? codes(cardMachines(seq, processId));
   const assigned = (processId: string, seq: number) => draft.find((m) => m.seq === seq && m.processId === processId)?.assigned.map((m) => m.code) ?? [];
   const jobSteps = p.workOrders.flatMap((w) => w.processes);
   const planned = await plannedMachines(db, jobSteps.map((s) => s.id));
@@ -81,7 +83,7 @@ export async function productionSheet(db: Db, pjoId: string) {
       quantity: q(w.quantity),
       productionDate: w.plannedDate ? dateColumnKey(w.plannedDate) : plan ? dayKey(plan.start) : p.estimatedStart ? dayKey(p.estimatedStart) : null,
       remarks: w.remarks,
-      steps: w.processes.map((s) => ({ seq: s.seq, process: s.process.name, category: category(s.seq, s.processId), machines: s.assignedMachineId ? codes([s.assignedMachineId]) : (planned.get(s.id)?.map((m) => m.code) ?? codes(cardMachines(s.seq, s.processId))) })),
+      steps: w.processes.map((s) => ({ seq: s.seq, process: s.process.name, category: category(s.seq, s.processId), available: available(s.seq, s.processId), assigned: s.assignedMachineId ? codes([s.assignedMachineId]) : (planned.get(s.id)?.map((m) => m.code) ?? []) })),
       materials: await materialsFor(q(w.quantity)),
     });
   }
@@ -92,7 +94,7 @@ export async function productionSheet(db: Db, pjoId: string) {
       quantity: q(p.orderQty),
       productionDate: p.estimatedStart ? dayKey(p.estimatedStart) : null,
       remarks: null,
-      steps: route.map((s) => ({ seq: s.seq, process: s.process.name, category: category(s.seq, s.processId), machines: assigned(s.processId, s.seq).length ? assigned(s.processId, s.seq) : codes(cardMachines(s.seq, s.processId)) })),
+      steps: route.map((s) => ({ seq: s.seq, process: s.process.name, category: category(s.seq, s.processId), available: available(s.seq, s.processId), assigned: assigned(s.processId, s.seq) })),
       materials: await materialsFor(q(p.orderQty)),
     });
 

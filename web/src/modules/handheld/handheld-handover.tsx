@@ -59,7 +59,7 @@ export function HandheldHandover() {
   };
 
   if (steps.params.get("do") === "write" && record) return <WriteForm onCancel={back} onDone={() => finished("Handover saved. The next shift sees it in the notifications.")} />;
-  if (open) return <ReadForm h={open} record={record} onCancel={back} onDone={() => finished(`${open.shift.name}, ${formatDate(open.day)} received.`)} />;
+  if (open) return <ReadForm h={open} receives={can("shopfloor.handover.receive")} onCancel={back} onDone={() => finished(`${open.shift.name}, ${formatDate(open.day)} received.`)} />;
 
   const show = (h: Handover) => <Row key={h.id} h={h} onOpen={() => (setDone(null), steps.open({ id: h.id }))} />;
   return (
@@ -98,11 +98,11 @@ const Row = ({ h, onOpen }: { h: Handover; onOpen: () => void }) => (
   />
 );
 
-function ReadForm({ h, record, onCancel, onDone }: { h: Handover; record: boolean; onCancel: () => void; onDone: () => void }) {
+function ReadForm({ h, receives, onCancel, onDone }: { h: Handover; receives: boolean; onCancel: () => void; onDone: () => void }) {
   const [note, setNote] = useState("");
   const tx = useTransaction();
   const receive = () => tx.run(`/shopfloor/handovers/${h.id}/receive`, { note: note.trim() || null }, onDone);
-  const mayReceive = !h.receivedAt && record && !h.mine;
+  const mayReceive = !h.receivedAt && receives && !h.mine;
   return (
     <FormScreen title={`${h.shift.name}, ${formatDate(h.day)}${h.area ? `, ${h.area}` : ""}`} subtitle={`From ${h.givenBy ?? "—"}, ${formatDateTime(h.givenAt)}`} onCancel={onCancel} cancelLabel="Back" dirty={!!note}>
       <Panel>
@@ -117,7 +117,7 @@ function ReadForm({ h, record, onCancel, onDone }: { h: Handover; record: boolea
           {h.receivedNote && `: ${h.receivedNote}`}
         </p>
       ) : (
-        !mayReceive && <p className="text-base text-muted">{h.mine ? "Somebody from the next shift receives it." : "You may read it; receiving needs the right to record handovers."}</p>
+        !mayReceive && <p className="text-base text-muted">{h.mine ? "Somebody from the next shift receives it." : "You may read it; your role can't receive it."}</p>
       )}
       {mayReceive && (
         <>

@@ -58,7 +58,6 @@ const REFRESH = ["maintenance", "shopfloor", "planning"];
 
 export function MaintenancePage() {
   const { can } = useAuth();
-  const manage = can("shopfloor.maintenance.manage");
   const { get, set, page } = useUrlFilters();
   const tab = get("tab") === "plans" ? "plans" : "orders";
   const [dialog, setDialog] = useState<"order" | "plan" | null>(null);
@@ -69,7 +68,7 @@ export function MaintenancePage() {
         description="Planned service and repairs. Starting one can take the machine out of production."
         crumbs={[{ label: "Shopfloor" }, { label: "Machine Maintenance" }]}
         actions={
-          manage && (
+          can(tab === "plans" ? "shopfloor.maintenance.create" : "shopfloor.maintenance.order") && (
             <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setDialog(tab === "plans" ? "plan" : "order")}>
               {tab === "plans" ? "New plan" : "New work order"}
             </Button>
@@ -77,7 +76,7 @@ export function MaintenancePage() {
         }
       />
       <Tabs value={tab} onChange={(t) => set({ tab: t === "plans" ? t : "", q: "", status: "" })} tabs={[{ id: "orders", label: "Work orders" }, { id: "plans", label: "Plans" }]} />
-      {tab === "plans" ? <Plans manage={manage} onOrder={(id) => set({ tab: "", order: id })} /> : <Orders get={get} set={set} page={page} />}
+      {tab === "plans" ? <Plans onOrder={(id) => set({ tab: "", order: id })} /> : <Orders get={get} set={set} page={page} />}
       {dialog === "order" && <OrderDialog onClose={() => setDialog(null)} />}
       {dialog === "plan" && <PlanDialog onClose={() => setDialog(null)} />}
       {get("order") && <OrderDetail id={get("order")} onClose={() => set({ order: "", page: get("page") })} />}
@@ -137,7 +136,10 @@ function Orders({ get, set, page }: ReturnType<typeof useUrlFilters>) {
   );
 }
 
-function Plans({ manage, onOrder }: { manage: boolean; onOrder: (id: string) => void }) {
+function Plans({ onOrder }: { onOrder: (id: string) => void }) {
+  const { can } = useAuth();
+  const order = can("shopfloor.maintenance.order");
+  const status = can("shopfloor.maintenance.status");
   const list = useQuery({ queryKey: ["maintenance", "plans"], queryFn: () => api.get<Plan[]>("/maintenance/plans") });
   const [dialog, setDialog] = useState<{ kind: "edit" | "create" | "status"; plan: Plan } | null>(null);
   const columns: Column<Plan>[] = [
@@ -179,7 +181,7 @@ function Plans({ manage, onOrder }: { manage: boolean; onOrder: (id: string) => 
         ),
     },
     { key: "status", header: "Status", cell: (p) => <StatusBadge kind="record" value={p.status} /> },
-    ...(manage
+    ...(order || status
       ? [
           {
             key: "actions",
@@ -187,14 +189,16 @@ function Plans({ manage, onOrder }: { manage: boolean; onOrder: (id: string) => 
             className: "text-right whitespace-nowrap",
             cell: (p: Plan) => (
               <span onClick={(e) => e.stopPropagation()}>
-                {p.status === "ACTIVE" && !p.openOrder && (
+                {order && p.status === "ACTIVE" && !p.openOrder && (
                   <Button size="sm" onClick={() => setDialog({ kind: "create", plan: p })}>
                     Create work order
                   </Button>
                 )}{" "}
-                <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "status", plan: p })}>
-                  {p.status === "ACTIVE" ? "Stop" : "Start again"}
-                </Button>
+                {status && (
+                  <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "status", plan: p })}>
+                    {p.status === "ACTIVE" ? "Stop" : "Start again"}
+                  </Button>
+                )}
               </span>
             ),
           },
@@ -212,7 +216,7 @@ function Plans({ manage, onOrder }: { manage: boolean; onOrder: (id: string) => 
         loading={list.isPending}
         error={list.error}
         onRetry={() => void list.refetch()}
-        onRowClick={manage ? (p) => setDialog({ kind: "edit", plan: p }) : undefined}
+        onRowClick={can("shopfloor.maintenance.manage") ? (p) => setDialog({ kind: "edit", plan: p }) : undefined}
         empty={<p className="px-4 py-12 text-center text-sm text-muted">No maintenance plans yet.</p>}
       />
       {dialog?.kind === "edit" && <PlanDialog plan={plan} onClose={close} />}
@@ -359,7 +363,8 @@ function OrderDetail({ id, onClose }: { id: string; onClose: () => void }) {
   if (step === "start") return <StartDialog order={o} onClose={() => setStep(null)} />;
   if (step === "finish") return <FinishDialog order={o} onClose={() => setStep(null)} />;
   if (step === "cancel") return <CancelDialog order={o} onClose={() => setStep(null)} />;
-  const perform = can("shopfloor.maintenance.perform");
+  const start = can("shopfloor.maintenance.perform");
+  const finish = can("shopfloor.maintenance.finish");
   return (
     <Dialog
       open
@@ -367,18 +372,18 @@ function OrderDetail({ id, onClose }: { id: string; onClose: () => void }) {
       title={`${o.orderNo}: ${o.title}`}
       footer={
         <>
-          {o.status === "OPEN" && can("shopfloor.maintenance.manage") && <Button onClick={() => setStep("cancel")}>Cancel work order</Button>}
-          {o.status === "OPEN" && perform && (
+          {o.status === "OPEN" && can("shopfloor.maintenance.cancel") && <Button onClick={() => setStep("cancel")}>Cancel work order</Button>}
+          {o.status === "OPEN" && start && (
             <Button variant="primary" onClick={() => setStep("start")}>
               Start
             </Button>
           )}
-          {o.status === "IN_PROGRESS" && perform && (
+          {o.status === "IN_PROGRESS" && finish && (
             <Button variant="primary" onClick={() => setStep("finish")}>
               Finish
             </Button>
           )}
-          {(o.status === "DONE" || o.status === "CANCELLED" || !perform) && <Button onClick={onClose}>Close</Button>}
+          {(o.status === "DONE" || o.status === "CANCELLED" || !(o.status === "OPEN" ? start : finish)) && <Button onClick={onClose}>Close</Button>}
         </>
       }
     >

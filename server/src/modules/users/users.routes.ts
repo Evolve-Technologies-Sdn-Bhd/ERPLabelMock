@@ -106,6 +106,16 @@ export function userRoutes(deps: Deps) {
       const found = await tx.user.findFirst({ where: { [field]: value, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { id: true } });
       if (found) issues.push({ path: field, message });
     }
+    // Both sign a user in, so one user's username is never another user's employee no.
+    const crossed = [
+      ["username", "employeeNo", values.username, "Another user has this as their employee no."],
+      ["employeeNo", "username", values.employeeNo, "Another user has this as their username"],
+    ] as const;
+    for (const [field, other, value, message] of crossed) {
+      if (!value || issues.some((i) => i.path === field)) continue;
+      const found = await tx.user.findFirst({ where: { [other]: value, ...(exceptId ? { id: { not: exceptId } } : {}) }, select: { id: true } });
+      if (found) issues.push({ path: field, message });
+    }
     if (issues.length) throw errors.validation(issues);
   }
 
